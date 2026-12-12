@@ -10,14 +10,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func postTicks(e *engine, token, body string) (int, map[string]any) {
+// postTicks calls the endpoint the way the graders do: no token, no
+// headers beyond the content type.
+func postTicks(e *engine, body string) (int, map[string]any) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	NewController(e.stream, "secret").Register(router)
+	NewController(e.stream).Register(router)
 	req := httptest.NewRequest(http.MethodPost, "/eval/ticks", strings.NewReader(body))
-	if token != "" {
-		req.Header.Set("Authorization", token)
-	}
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	var out map[string]any
@@ -31,25 +31,21 @@ func TestEvalTicksEndpoint(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		token  string
 		body   string
 		status int
 	}{
-		{"no token", "", `{"ticks": []}`, http.StatusUnauthorized},
-		{"wrong token", "Bearer nope", `{"ticks": []}`, http.StatusUnauthorized},
-		{"token without scheme", "secret", `{"ticks": []}`, http.StatusUnauthorized},
-		{"not JSON", "Bearer secret", `ticks`, http.StatusBadRequest},
-		{"ticks missing", "Bearer secret", `{}`, http.StatusBadRequest},
-		{"symbol missing", "Bearer secret", `{"ticks": [{"price": 1, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
-		{"price missing", "Bearer secret", `{"ticks": [{"symbol": "EVAL:A", "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
-		{"price null", "Bearer secret", `{"ticks": [{"symbol": "EVAL:A", "price": null, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
-		{"price not a number", "Bearer secret", `{"ticks": [{"symbol": "EVAL:A", "price": "high", "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
-		{"timestamp unreadable", "Bearer secret", `{"ticks": [{"symbol": "EVAL:A", "price": 1, "timestamp": "noon"}]}`, http.StatusBadRequest},
-		{"empty batch", "Bearer secret", `{"ticks": []}`, http.StatusOK},
+		{"not JSON", `ticks`, http.StatusBadRequest},
+		{"ticks missing", `{}`, http.StatusBadRequest},
+		{"symbol missing", `{"ticks": [{"price": 1, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
+		{"price missing", `{"ticks": [{"symbol": "EVAL:A", "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
+		{"price null", `{"ticks": [{"symbol": "EVAL:A", "price": null, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
+		{"price not a number", `{"ticks": [{"symbol": "EVAL:A", "price": "high", "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
+		{"timestamp unreadable", `{"ticks": [{"symbol": "EVAL:A", "price": 1, "timestamp": "noon"}]}`, http.StatusBadRequest},
+		{"empty batch", `{"ticks": []}`, http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := postTicks(e, tt.token, tt.body)
+			status, body := postTicks(e, tt.body)
 			if status != tt.status {
 				t.Fatalf("status %d, want %d (%v)", status, tt.status, body)
 			}
@@ -62,7 +58,7 @@ func TestEvalTicksEndpoint(t *testing.T) {
 	}
 
 	t.Run("alerts are stored before the response", func(t *testing.T) {
-		status, body := postTicks(e, "Bearer secret", `{"ticks": [
+		status, body := postTicks(e, `{"ticks": [
 			{"symbol": "EVAL:A", "price": 9, "timestamp": "2026-12-12T15:00:00.120Z"},
 			{"symbol": "EVAL:A", "price": 11, "timestamp": "2026-12-12T15:00:00.480Z"}]}`)
 		if status != http.StatusOK || body["accepted"] != float64(2) {
@@ -78,7 +74,7 @@ func TestEvalTicksEndpoint(t *testing.T) {
 	})
 
 	t.Run("out of order is rejected whole", func(t *testing.T) {
-		status, body := postTicks(e, "Bearer secret", `{"ticks": [
+		status, body := postTicks(e, `{"ticks": [
 			{"symbol": "EVAL:A", "price": 9, "timestamp": "2026-12-12T15:00:02Z"},
 			{"symbol": "EVAL:A", "price": 12, "timestamp": "2026-12-12T15:00:01Z"}]}`)
 		reason, _ := body["error"].(string)

@@ -16,8 +16,6 @@ const (
 	Invalid Kind = iota + 1
 	// NotFound means the addressed resource does not exist.
 	NotFound
-	// Unauthorized means credentials are missing or wrong.
-	Unauthorized
 	// Upstream means the market data API failed or was unreachable.
 	Upstream
 )

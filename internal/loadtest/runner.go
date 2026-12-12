@@ -26,8 +26,7 @@ import (
 
 // Options configures a run.
 type Options struct {
-	URL   string
-	Token string
+	URL string
 	// Scale multiplies every scenario's size. 1 is the full run.
 	Scale float64
 	// Only limits the run to these scenarios; empty means all.
@@ -273,16 +272,13 @@ func (r *Runner) scaled(n, minimum int) int {
 
 // ---- HTTP ----
 
-func (r *Runner) do(ctx context.Context, method, path string, body []byte, bearer bool) (int, []byte, time.Duration, error) {
+func (r *Runner) do(ctx context.Context, method, path string, body []byte) (int, []byte, time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, method, r.opt.URL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, 0, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
-	}
-	if bearer {
-		req.Header.Set("Authorization", "Bearer "+r.opt.Token)
 	}
 	start := time.Now()
 	resp, err := r.http.Do(req)
@@ -295,7 +291,7 @@ func (r *Runner) do(ctx context.Context, method, path string, body []byte, beare
 }
 
 func (r *Runner) status() (*status, error) {
-	code, body, _, err := r.do(context.Background(), http.MethodGet, "/status", nil, false)
+	code, body, _, err := r.do(context.Background(), http.MethodGet, "/status", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -327,7 +323,7 @@ func (r *Runner) createRule(user string, symbols []string, condition string) (st
 		return "", 0, err
 	}
 	body := fmt.Appendf(nil, `{"name":"load","symbols":%s,"condition":%s}`, syms, condition)
-	code, out, took, err := r.do(context.Background(), http.MethodPost, "/users/"+user+"/rules", body, false)
+	code, out, took, err := r.do(context.Background(), http.MethodPost, "/users/"+user+"/rules", body)
 	if err != nil {
 		return "", took, err
 	}
@@ -341,7 +337,7 @@ func (r *Runner) createRule(user string, symbols []string, condition string) (st
 }
 
 func (r *Runner) alertCount(user string) (int, error) {
-	code, out, _, err := r.do(context.Background(), http.MethodGet, "/users/"+user+"/alerts", nil, false)
+	code, out, _, err := r.do(context.Background(), http.MethodGet, "/users/"+user+"/alerts", nil)
 	if err != nil {
 		return 0, err
 	}

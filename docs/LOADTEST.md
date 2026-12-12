@@ -13,11 +13,11 @@ The test creates tens of thousands of rules and, in the crash scenario, kills th
 ```
 
 ```bash
-TWELVEDATA_API_KEY=fake EVAL_TOKEN=secret TWELVEDATA_REST_URL=http://127.0.0.1:9090 TWELVEDATA_WS_URL=ws://127.0.0.1:9090/v1/quotes/price ./run.sh --addr 127.0.0.1:8787 --data /tmp/loadtest-data --debug-addr 127.0.0.1:6060
+TWELVEDATA_API_KEY=fake TWELVEDATA_REST_URL=http://127.0.0.1:9090 TWELVEDATA_WS_URL=ws://127.0.0.1:9090/v1/quotes/price ./run.sh --addr 127.0.0.1:8787 --data /tmp/loadtest-data --debug-addr 127.0.0.1:6060
 ```
 
 ```bash
-./alertengine loadtest --url http://127.0.0.1:8787 --token secret --out results.json
+./alertengine loadtest --url http://127.0.0.1:8787 --out results.json
 ```
 
 `--scale 0.05` is a 20-second smoke run, `--only ingest,crash` picks scenarios, and `--debug-addr` exposes pprof for profiles (`go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=30`). `run.sh` restarts the engine after each kill; without a supervisor the crash scenario fails by design.

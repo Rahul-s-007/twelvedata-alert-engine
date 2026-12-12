@@ -5,16 +5,15 @@ organisers' evals).
 Feeds synthetic ticks through POST /eval/ticks and compares the alerts with
 an independent reference implementation of candles, indicators and firing.
 
-    python3 evals/selfcheck.py --url http://localhost:8080 --token "$EVAL_TOKEN"
+    python3 evals/selfcheck.py --url http://localhost:8080
 
 Standard library only."""
-import argparse, json, math, os, random, sys, time, urllib.request, urllib.error, uuid
+import argparse, json, math, random, sys, time, urllib.request, urllib.error, uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 p = argparse.ArgumentParser()
 p.add_argument("--url", default="http://127.0.0.1:18080")
-p.add_argument("--token", default=os.environ.get("EVAL_TOKEN", ""), help="bearer token of POST /eval/ticks")
 p.add_argument("--only", default="l4,l5")
 p.add_argument("--users", type=int, default=300)
 p.add_argument("--rules-per-user", type=int, default=20)
@@ -24,12 +23,10 @@ args = p.parse_args()
 RUN = uuid.uuid4().hex[:6]
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(args.url + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
-    if token:
-        req.add_header("Authorization", "Bearer " + token)
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -45,7 +42,7 @@ def feed(ticks, chunk=1000):
     lat = []
     for i in range(0, len(ticks), chunk):
         t0 = time.time()
-        st, body = call("POST", "/eval/ticks", {"ticks": ticks[i:i + chunk]}, args.token)
+        st, body = call("POST", "/eval/ticks", {"ticks": ticks[i:i + chunk]})
         lat.append(time.time() - t0)
         if st != 200 or body.get("accepted") != len(ticks[i:i + chunk]):
             print("  feed failed:", st, body); sys.exit(1)
@@ -201,12 +198,12 @@ def level4():
 
     # out-of-order and auth
     st, b = call("POST", "/eval/ticks", {"ticks": [{"symbol": sym, "price": 1, "timestamp": ts(t + timedelta(seconds=5))},
-                                                    {"symbol": sym, "price": 1, "timestamp": ts(t - timedelta(seconds=5))}]}, args.token)
+                                                    {"symbol": sym, "price": 1, "timestamp": ts(t - timedelta(seconds=5))}]})
     print("  [%s] out-of-order batch -> %s %s" % ("PASS" if st == 400 else "FAIL", st, b)); ok &= st == 400
     st2, b2 = call("GET", "/users/%s/alerts" % user)
     same = len(b2["alerts"]) == len(body["alerts"])
     print("  [%s] rejected batch applied nothing" % ("PASS" if same else "FAIL")); ok &= same
-    st, b = call("POST", "/eval/ticks", {"ticks": []}); print("  [%s] no token -> %s" % ("PASS" if st == 401 else "FAIL", st)); ok &= st == 401
+    st, b = call("POST", "/eval/ticks", {"ticks": []}); print("  [%s] public endpoint, no token -> %s" % ("PASS" if st == 200 else "FAIL", st)); ok &= st == 200
     return ok
 
 

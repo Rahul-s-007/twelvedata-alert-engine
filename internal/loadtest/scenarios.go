@@ -211,7 +211,7 @@ func runReaders(r *Runner, res *Result) error {
 				} else {
 					path += "/rules"
 				}
-				code, _, took, err := r.do(ctx, http.MethodGet, path, nil, false)
+				code, _, took, err := r.do(ctx, http.MethodGet, path, nil)
 				if ctx.Err() != nil {
 					return
 				}
@@ -341,7 +341,7 @@ func runCrash(r *Runner, res *Result) error {
 // symbol, and each symbol's ticks are either all there or all missing.
 func (r *Runner) deliver(w *workload, b batch, resent, split *atomic.Int64) error {
 	for attempt := 0; ; attempt++ {
-		code, out, _, err := r.do(context.Background(), http.MethodPost, "/eval/ticks", b.body, true)
+		code, out, _, err := r.do(context.Background(), http.MethodPost, "/eval/ticks", b.body)
 		switch {
 		case err == nil && code == http.StatusOK:
 			return nil
@@ -374,7 +374,7 @@ func (r *Runner) deliverBySymbol(w *workload, b batch) error {
 	for _, sym := range order {
 		body := append(groups[sym], "]}"...)
 		for {
-			code, out, _, err := r.do(context.Background(), http.MethodPost, "/eval/ticks", body, true)
+			code, out, _, err := r.do(context.Background(), http.MethodPost, "/eval/ticks", body)
 			if err == nil && (code == http.StatusOK || code == http.StatusBadRequest) {
 				break // applied now, or already applied before the crash
 			}
@@ -406,7 +406,7 @@ func runLive(r *Runner, res *Result) error {
 	var created []owned
 	defer func() {
 		for _, o := range created {
-			_, _, _, _ = r.do(context.Background(), http.MethodDelete, "/users/"+o.user+"/rules/"+o.id, nil, false)
+			_, _, _, _ = r.do(context.Background(), http.MethodDelete, "/users/"+o.user+"/rules/"+o.id, nil)
 		}
 	}()
 	// The fake feed walks every price around 100, so these flip often.

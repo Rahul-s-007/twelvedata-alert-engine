@@ -32,7 +32,6 @@ type serveConfig struct {
 	addr           string
 	dataDir        string
 	apiKey         string
-	evalToken      string
 	restURL        string
 	feedURL        string
 	credits        int
@@ -50,7 +49,6 @@ func init() {
 		Short: "Run the engine: API, price feed and daily evaluation",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg.apiKey = os.Getenv("TWELVEDATA_API_KEY")
-			cfg.evalToken = os.Getenv("EVAL_TOKEN")
 			return runServe(cmd.Context(), cfg)
 		},
 	}
@@ -74,9 +72,6 @@ func runServe(ctx context.Context, cfg *serveConfig) error {
 	slog.SetDefault(log)
 	if cfg.apiKey == "" {
 		log.Warn("TWELVEDATA_API_KEY is not set: the feed and daily data will not work")
-	}
-	if cfg.evalToken == "" {
-		log.Warn("EVAL_TOKEN is not set: POST /eval/ticks will answer 401")
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -140,7 +135,7 @@ func runServe(ctx context.Context, cfg *serveConfig) error {
 		rule.NewController(rules),
 		alert.NewController(alerts),
 		daily.NewController(dailies, rules),
-		stream.NewController(streams, cfg.evalToken),
+		stream.NewController(streams),
 	)
 	server := &http.Server{
 		Addr:              cfg.addr,

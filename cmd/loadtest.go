@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"errors"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -24,9 +23,6 @@ func init() {
 			if only != "" {
 				opt.Only = strings.Split(only, ",")
 			}
-			if opt.Token == "" {
-				opt.Token = os.Getenv("EVAL_TOKEN")
-			}
 			opt.Log = cmd.OutOrStdout()
 			ok, err := loadtest.New(opt).Run()
 			if err != nil {
@@ -40,7 +36,6 @@ func init() {
 	}
 	f := cmd.Flags()
 	f.StringVar(&opt.URL, "url", "http://localhost:8080", "engine base URL")
-	f.StringVar(&opt.Token, "token", "", "bearer token of POST /eval/ticks (default $EVAL_TOKEN)")
 	f.Float64Var(&opt.Scale, "scale", 1, "size multiplier for every scenario")
 	f.StringVar(&only, "only", "", "comma-separated scenarios to run (default all)")
 	f.StringVar(&opt.Out, "out", "", "write the results as JSON to this file")

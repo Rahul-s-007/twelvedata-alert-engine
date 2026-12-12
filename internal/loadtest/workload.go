@@ -159,7 +159,7 @@ func (w *workload) send(streams [][]batch, lat *samples) (int, error) {
 	var mu sync.Mutex
 	err := parallel(len(streams), len(streams), func(p int) error {
 		for _, b := range streams[p] {
-			code, out, took, err := w.r.do(context.Background(), http.MethodPost, "/eval/ticks", b.body, true)
+			code, out, took, err := w.r.do(context.Background(), http.MethodPost, "/eval/ticks", b.body)
 			if err != nil {
 				return err
 			}

@@ -32,8 +32,6 @@ func Fail(c *gin.Context, err error) {
 		status, msg = http.StatusBadRequest, err.Error()
 	case apierr.NotFound:
 		status, msg = http.StatusNotFound, err.Error()
-	case apierr.Unauthorized:
-		status, msg = http.StatusUnauthorized, err.Error()
 	case apierr.Upstream:
 		status, msg = http.StatusBadGateway, err.Error()
 	default:

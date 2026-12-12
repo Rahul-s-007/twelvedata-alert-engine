@@ -61,7 +61,7 @@
   <text class="code" x="266" y="124">/users/{id}/rules</text>
   <text class="code" x="266" y="142">/users/{id}/alerts</text>
   <text class="code" x="266" y="160">…/rules/{id}/backtest</text>
-  <text class="code" x="266" y="178">/eval/ticks  (Bearer)</text>
+  <text class="code" x="266" y="178">/eval/ticks  (public)</text>
   <text class="code" x="266" y="196">/status /healthz</text>
   <text class="code" x="266" y="214">/openapi.json  /</text>
   <text class="m" x="266" y="238">recovery, access log, CORS</text>
