@@ -19,6 +19,46 @@ var apiIndicators = set(`
 	beta correl linearreg linearregangle linearregintercept linearregslope max maxindex min
 	minindex minmax minmaxindex stddev tsf var`)
 
+// apiLines lists, for the API indicators that do not answer with a single
+// line named like the indicator, the keys of their lines in the order of
+// the API response. A rule picks one with "output"; without it the first
+// is used. The lists were read from the API itself.
+var apiLines = map[string][]string{
+	"bbands":                       {"upper_band", "middle_band", "lower_band"},
+	"keltner":                      {"upper_line", "middle_line", "lower_line"},
+	"mama":                         {"mama", "fama"},
+	"pivot_points_hl":              {"pivot_point_h", "pivot_point_l"},
+	"aroon":                        {"aroon_down", "aroon_up"},
+	"kst":                          {"kst", "kst_signal"},
+	"macd":                         {"macd", "macd_signal", "macd_hist"},
+	"macd_slope":                   {"macd_slope", "macd_signal_slope", "macd_hist_slope"},
+	"macdext":                      {"macd", "macd_signal", "macd_hist"},
+	"stoch":                        {"slow_k", "slow_d"},
+	"stochf":                       {"fast_k", "fast_d"},
+	"stochrsi":                     {"k", "d"},
+	"supertrend_heikinashicandles": {"supertrend", "heikinhighs", "heikinopens", "heikincloses", "heikinlows"},
+	"heikinashicandles":            {"heikinhighs", "heikinopens", "heikincloses", "heikinlows"},
+	"ht_phasor":                    {"in_phase", "quadrature"},
+	"ht_sine":                      {"ht_sine", "ht_leadsine"},
+	"minmax":                       {"min", "max"},
+	"minmaxindex":                  {"minidx", "maxidx"},
+	"maxindex":                     {"maxidx"},
+	"minindex":                     {"minidx"},
+}
+
+// linesOf returns the lines of an API indicator, first line first. ok is
+// false for the one indicator whose lines differ from row to row
+// (ichimoku): its output is taken as given.
+func linesOf(name string) (lines []string, ok bool) {
+	if lines, listed := apiLines[name]; listed {
+		return lines, true
+	}
+	if name == "ichimoku" {
+		return nil, false
+	}
+	return []string{name}, true
+}
+
 // fieldEndpoints are the per-symbol endpoints a field operand may read.
 var fieldEndpoints = set(`
 	statistics earnings income_statement balance_sheet cash_flow profile dividends splits

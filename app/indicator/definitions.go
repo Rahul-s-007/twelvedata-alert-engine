@@ -33,7 +33,7 @@ func init() {
 			period(20),
 			{Name: "sd", Default: 2, Min: 0, Max: 100},
 		},
-		Outputs: []string{"middle_band", "upper_band", "lower_band"},
+		Outputs: []string{"upper_band", "middle_band", "lower_band"},
 		New: func(p map[string]float64, output string) Indicator {
 			return &BBands{Win: window{N: int(p["time_period"])}, SD: p["sd"], Output: output}
 		},

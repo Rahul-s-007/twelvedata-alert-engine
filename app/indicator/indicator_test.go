@@ -126,7 +126,7 @@ func TestOutput(t *testing.T) {
 	}{
 		{indicator: "sma", output: "", want: "sma"},
 		{indicator: "rsi", output: "rsi", want: "rsi"},
-		{indicator: "bbands", output: "", want: "middle_band"},
+		{indicator: "bbands", output: "", want: "upper_band"},
 		{indicator: "bbands", output: "upper_band", want: "upper_band"},
 		{indicator: "bbands", output: "lower_band", want: "lower_band"},
 		{indicator: "macd", output: "", want: "macd"},

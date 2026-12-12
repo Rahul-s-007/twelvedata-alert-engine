@@ -231,7 +231,7 @@
           "name": {"type": "string", "examples": ["rsi", "sma", "ema", "macd", "bbands", "roc"]},
           "interval": {"type": "string", "enum": ["1min", "5min", "15min", "30min", "1h", "1day"]},
           "time_period": {"type": "integer"},
-          "output": {"type": "string", "description": "Which series of a multi-output indicator to use: macd, macd_signal or macd_hist for macd; middle_band, upper_band or lower_band for bbands. Default: the first one. Also accepted under the keys line and band.", "examples": ["macd_signal", "upper_band"]}
+          "output": {"type": "string", "description": "Which line of an indicator with several lines to use, by its key in the Twelve Data response: macd, macd_signal or macd_hist for macd; upper_band, middle_band or lower_band for bbands. Without it the first line is used: macd, upper_band. An unknown output is a 400 that lists the valid ones. Also accepted under the keys line and band.", "examples": ["macd_signal", "upper_band"]}
         },
         "additionalProperties": {"description": "Any other parameter of the indicator, passed as in the Twelve Data API.", "type": ["number", "string"]}
       },

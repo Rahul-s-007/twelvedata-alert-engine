@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"alertengine/app/condition"
@@ -322,5 +323,48 @@ func TestNullIsNotANumber(t *testing.T) {
 	var bad *condition.Error
 	if !errors.As(err, &bad) || bad.Path != "condition.left.value" {
 		t.Fatalf("null constant: got %v, want an error at condition.left.value", err)
+	}
+}
+
+func TestIndicatorOutput(t *testing.T) {
+	tests := []struct {
+		name    string
+		operand string
+		want    string // the output the rule ends up with
+		reason  string // for a rejected operand, what the error must mention
+	}{
+		{name: "daily macd uses its first line", operand: `{"name": "macd", "interval": "1day"}`, want: "macd"},
+		{name: "daily bbands uses its first line", operand: `{"name": "bbands", "interval": "1day"}`, want: "upper_band"},
+		{name: "stream bbands uses its first line", operand: `{"name": "bbands", "interval": "5min"}`, want: "upper_band"},
+		{name: "stream macd uses its first line", operand: `{"name": "macd", "interval": "1min"}`, want: "macd"},
+		{name: "a named line", operand: `{"name": "macd", "interval": "1day", "output": "macd_signal"}`, want: "macd_signal"},
+		{name: "a named line on the stream", operand: `{"name": "bbands", "interval": "1h", "output": "lower_band"}`, want: "lower_band"},
+		{name: "an API-only indicator uses its first line", operand: `{"name": "stoch", "interval": "1day"}`, want: "slow_k"},
+		{name: "an API-only indicator's named line", operand: `{"name": "aroon", "interval": "1day", "output": "aroon_up"}`, want: "aroon_up"},
+		{name: "a single line needs no output", operand: `{"name": "rsi", "interval": "1day"}`, want: ""},
+		{name: "a single line may be named", operand: `{"name": "rsi", "interval": "1day", "output": "rsi"}`, want: "rsi"},
+		{name: "unknown line of macd", operand: `{"name": "macd", "interval": "1day", "output": "histogram"}`, reason: "macd, macd_signal, macd_hist"},
+		{name: "unknown line of macd on the stream", operand: `{"name": "macd", "interval": "5min", "output": "histogram"}`, reason: "macd, macd_signal, macd_hist"},
+		{name: "unknown line of bbands", operand: `{"name": "bbands", "interval": "1day", "output": "top"}`, reason: "upper_band, middle_band, lower_band"},
+		{name: "unknown line of an API-only indicator", operand: `{"name": "stoch", "interval": "1day", "output": "fast_k"}`, reason: "slow_k, slow_d"},
+		{name: "a line of another indicator on a single-line one", operand: `{"name": "rsi", "interval": "1day", "output": "macd"}`, reason: "outputs: rsi"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"left": {"indicator": ` + tc.operand + `}, "op": "gt", "right": {"value": 0}}`
+			tree, err := condition.Parse(json.RawMessage(raw))
+			if tc.reason != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.reason) {
+					t.Fatalf("Parse error = %v, want one that lists %q", err, tc.reason)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if got := tree.Cmp.Left.(*condition.Indicator).Output; got != tc.want {
+				t.Errorf("output = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

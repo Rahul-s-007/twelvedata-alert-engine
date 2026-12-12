@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -249,9 +250,12 @@ func (i *Indicator) resolveDaily(params map[string]json.RawMessage, path string)
 	if !apiIndicators[i.Name] {
 		return errAt(path+".name", "unknown indicator %q; use a Twelve Data technical indicator such as rsi, sma, ema, macd, bbands, roc", i.Name)
 	}
-	if def, ok := indicator.Lookup(i.Name); ok && i.Output != "" {
-		if _, err := def.Output(i.Output); err != nil {
-			return errAt(path+".output", "%s", err)
+	if lines, known := linesOf(i.Name); known {
+		switch {
+		case i.Output == "" && len(lines) > 1:
+			i.Output = lines[0] // the first line, as the API lists them
+		case i.Output != "" && !slices.Contains(lines, i.Output):
+			return errAt(path+".output", "%s has no output %q (outputs: %s)", i.Name, i.Output, strings.Join(lines, ", "))
 		}
 	}
 	i.Query = make(map[string]string, len(params))

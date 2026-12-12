@@ -11,7 +11,6 @@ import (
 
 	"alertengine/app/apierr"
 	"alertengine/app/condition"
-	"alertengine/app/indicator"
 	"alertengine/app/market"
 	"alertengine/app/rule"
 )
@@ -177,10 +176,11 @@ func lastClosedDay(now time.Time, loc *time.Location) string {
 	return day.Format(time.DateOnly)
 }
 
-// pickOutput chooses which series of an indicator response an operand
-// refers to: the one it names, else the one named like the indicator
-// (rsi, sma, macd), else the indicator's main series (bbands: the middle
-// band), else the only one there is.
+// pickOutput chooses which line of an indicator response an operand
+// refers to. A rule on an indicator with several lines always names one by
+// the time it gets here (the first line when the rule did not say). What
+// is left is single-line indicators: the line named like the indicator,
+// else the only one there is.
 func pickOutput(o *condition.Indicator, values map[string]float64) (float64, bool) {
 	if o.Output != "" {
 		v, ok := values[o.Output]
@@ -188,10 +188,6 @@ func pickOutput(o *condition.Indicator, values map[string]float64) (float64, boo
 	}
 	if v, ok := values[o.Name]; ok {
 		return v, true
-	}
-	if def, ok := indicator.Lookup(o.Name); ok {
-		v, ok := values[def.Outputs[0]]
-		return v, ok
 	}
 	if len(values) == 0 {
 		return 0, false

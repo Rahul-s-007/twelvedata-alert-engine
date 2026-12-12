@@ -27,7 +27,7 @@ One binary, one data file, no external services.
 ## Run
 
 ```bash
-cp .env.example .env        # put TWELVEDATA_API_KEY and EVAL_TOKEN in it
+cp .env.example .env        # put TWELVEDATA_API_KEY in it
 go run . serve              # http://localhost:8080
 ```
 
@@ -47,7 +47,6 @@ docker run -p 8080:8080 -v "$PWD/data:/data" --env-file .env alertengine
 | `--credits` | `TWELVEDATA_CREDITS_PER_MINUTE` | `600` | API credit budget per minute |
 | `--debug-addr` | `DEBUG_ADDR` | off | serve pprof on this address, for example `127.0.0.1:6060` |
 | | `TWELVEDATA_API_KEY` | | Twelve Data key |
-| | `EVAL_TOKEN` | | bearer token for `POST /eval/ticks`; without it the endpoint answers 401 |
 
 Checks:
 
@@ -55,8 +54,8 @@ Checks:
 go test -race ./...
 golangci-lint run ./...
 python3 evals/run_evals.py --url http://localhost:8080                       # the organisers' public evals
-python3 evals/selfcheck.py --url http://localhost:8080 --token "$EVAL_TOKEN"  # levels 4 and 5 against a reference
-./alertengine loadtest --url http://localhost:8787 --token "$EVAL_TOKEN"      # stress test; use a throwaway instance
+python3 evals/selfcheck.py --url http://localhost:8080   # levels 4 and 5 against a reference
+./alertengine loadtest --url http://localhost:8787       # stress test; use a throwaway instance
 ```
 
 The load test creates tens of thousands of rules and kills the engine, so it must never be pointed at the public instance. [docs/LOADTEST.md](docs/LOADTEST.md) has the setup, the results and what they changed.
@@ -72,7 +71,7 @@ The load test creates tens of thousands of rules and kills the engine, so it mus
 | `DELETE` | `/users/{user_id}/rules/{rule_id}` | delete |
 | `GET` | `/users/{user_id}/alerts?since=` | `{"alerts": [...]}`, oldest first |
 | `GET` | `/users/{user_id}/rules/{rule_id}/backtest?days=30` | days on which the rule would have fired |
-| `POST` | `/eval/ticks` | feed ticks (bearer token) |
+| `POST` | `/eval/ticks` | feed ticks (public, no token) |
 
 Errors are `{"error": "..."}`. A 400 names the JSON path and what to write instead:
 
@@ -97,7 +96,7 @@ The operands decide what kind of rule it is:
 - **Daily rule**: indicators on `1day` (any Twelve Data indicator and parameter), `field` and `news`. Checked when a daily candle closes. Price is the close of the latest closed daily candle.
 - A rule on price and constants only is a stream rule and can also be backtested. Mixing an intraday indicator with a daily operand is a 400, because the two are never evaluated at the same moment.
 
-`macd` and `bbands` have several outputs; `"output": "macd_signal"` (or `upper_band`, ...) picks one. The default is the first: `macd`, `middle_band`.
+An indicator with several lines picks one with `"output"`, the line's key in the API response: `macd`, `macd_signal`, `macd_hist` for `macd`; `upper_band`, `middle_band`, `lower_band` for `bbands`. Without `output` the rule uses the first line, `macd` and `upper_band`. An unknown `output` is a 400 that lists the valid ones. This holds for every API indicator in daily rules (`stoch`, `aroon`, `keltner` and so on); the line names and their order were read from the API.
 
 A `field` is an endpoint name followed by a path in its response: `earnings.earnings.0.surprise_prc`, `statistics.valuations_metrics.trailing_pe`. A path that does not exist for a symbol makes the comparison false.
 
