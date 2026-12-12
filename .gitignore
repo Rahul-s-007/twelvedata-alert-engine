@@ -1,0 +1,22 @@
+# Secrets and local configuration: never commit
+.env
+.env.*
+!.env.example
+
+# Durable engine state
+/data/
+*.log
+
+# Build output
+/alertengine
+/bin/
+/dist/
+
+# AI transcripts are uploaded separately, never committed
+/ai-transcripts/
+ai-transcripts.zip
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
