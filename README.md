@@ -10,7 +10,7 @@ One binary, one data file, no external services.
 
 Documentation:
 
-- [docs/DESIGN.md](docs/DESIGN.md): the design decisions and why each was taken, how it was verified, known limits
+- [docs/DESIGN.md](docs/DESIGN.md): the design decisions and why each was taken, how it was verified, known limits, and what production would need next
 - [docs/architecture.html](docs/architecture.html): a walk through the life of a tick and of a rule ([diagram](docs/architecture.svg))
 - [docs/LOADTEST.md](docs/LOADTEST.md): load and stress test report, bottlenecks found and fixed
 
@@ -212,6 +212,18 @@ Found in review and left as they are; details in [docs/DESIGN.md](docs/DESIGN.md
 - An indicator first used on an `EVAL:` symbol after more than 256 candles is seeded from the last 256; long periods can be off by more than 0.5%. Default periods are exact.
 - A failed disk write is logged but still answered with 200; damage in the middle of the log drops what follows it. Neither is caused by `kill -9`.
 - SIGTERM with tick requests in flight takes up to ten seconds.
+
+## Beyond the hackathon
+
+The hackathon scores the engine, so that is where the work went. Five things a production deployment needs were thought through and deliberately left out for now; [docs/DESIGN.md](docs/DESIGN.md#12-beyond-the-hackathon-what-production-needs) has the reason and a build plan for each.
+
+| Area | Today | Plan in short |
+|------|-------|---------------|
+| Authentication and tenancy | any user id works; CORS is open | API keys in a router middleware, tenant check, per-tenant quotas and rate limits, roles |
+| Alert delivery | stored and polled | a delivery job written in the same record as the alert, a worker with retries, signed webhooks first |
+| High availability | one process, one disk | backfill missed ticks from `/time_series` on reconnect, then a standby fed by shipping the log, failover with a lease |
+| Backups and corruption | one local log file | stop on a failed write, refuse a damaged log, snapshots and log shipping to object storage, restore drills |
+| Bounded state | everything in memory | paginated reads, retention by age, alerts moved out of memory to segments and cold storage |
 
 ## Extending
 
