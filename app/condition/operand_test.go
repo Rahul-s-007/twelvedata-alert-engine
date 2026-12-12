@@ -368,3 +368,37 @@ func TestIndicatorOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestDailyIndicatorParameters(t *testing.T) {
+	tests := []struct {
+		name    string
+		operand string
+		reason  string // empty: the rule is accepted
+	}{
+		{name: "a usual period", operand: `{"name": "rsi", "interval": "1day", "time_period": 14}`},
+		{name: "a period given as a string", operand: `{"name": "rsi", "interval": "1day", "time_period": "21"}`},
+		{name: "the longest period", operand: `{"name": "sma", "interval": "1day", "time_period": 800}`},
+		{name: "periods of an API-only indicator", operand: `{"name": "stoch", "interval": "1day", "fast_k_period": 14, "slow_d_period": 3}`},
+		{name: "a parameter that is not a period", operand: `{"name": "ema", "interval": "1day", "series_type": "open"}`},
+		{name: "negative period", operand: `{"name": "rsi", "interval": "1day", "time_period": -5}`, reason: "time_period: must be a whole number between 1 and 800, got -5"},
+		{name: "zero period", operand: `{"name": "sma", "interval": "1day", "time_period": 0}`, reason: "time_period"},
+		{name: "fractional period", operand: `{"name": "sma", "interval": "1day", "time_period": 14.5}`, reason: "time_period"},
+		{name: "period that is not a number", operand: `{"name": "rsi", "interval": "1day", "time_period": "abc"}`, reason: "time_period"},
+		{name: "period too long", operand: `{"name": "ema", "interval": "1day", "time_period": 801}`, reason: "time_period"},
+		{name: "bad period of macd", operand: `{"name": "macd", "interval": "1day", "signal_period": -1}`, reason: "signal_period"},
+		{name: "bad period of an API-only indicator", operand: `{"name": "stoch", "interval": "1day", "slow_k_period": 0}`, reason: "slow_k_period"},
+		{name: "negative deviation", operand: `{"name": "bbands", "interval": "1day", "sd": -2}`, reason: "sd: must be a number above 0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"left": {"indicator": ` + tc.operand + `}, "op": "gt", "right": {"value": 0}}`
+			_, err := condition.Parse(json.RawMessage(raw))
+			switch {
+			case tc.reason == "" && err != nil:
+				t.Fatalf("Parse: %v, want the rule accepted", err)
+			case tc.reason != "" && (err == nil || !strings.Contains(err.Error(), tc.reason)):
+				t.Fatalf("Parse error = %v, want one that names %q", err, tc.reason)
+			}
+		})
+	}
+}

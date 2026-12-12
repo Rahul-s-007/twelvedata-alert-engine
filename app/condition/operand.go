@@ -279,10 +279,37 @@ func (i *Indicator) resolveDaily(params map[string]json.RawMessage, path string)
 		default:
 			return errAt(path+"."+name, "must be a number, string or boolean")
 		}
+		if err := checkDailyParam(name, s); err != nil {
+			return errAt(path+"."+name, "%s", err)
+		}
 		i.Query[name] = s
 		parts = append(parts, name+"="+s)
 	}
 	i.key = indicatorKey(i.Name, i.Output, i.Output != "", i.Interval, parts)
+	return nil
+}
+
+// maxAPIPeriod is the longest period the Twelve Data indicators take.
+const maxAPIPeriod = 800
+
+// checkDailyParam rejects a parameter value the API is known to refuse.
+// Daily indicators are computed by the API, which answers a bad parameter
+// with an error; left unchecked, the rule would be stored and never fire.
+// Period lengths are the same across indicators, so they are checked here;
+// anything else is passed through as given.
+func checkDailyParam(name, value string) error {
+	switch {
+	case strings.HasSuffix(name, "period"):
+		n, err := strconv.ParseFloat(value, 64)
+		if err != nil || n != math.Trunc(n) || n < 1 || n > maxAPIPeriod {
+			return fmt.Errorf("must be a whole number between 1 and %d, got %s", maxAPIPeriod, value)
+		}
+	case name == "sd":
+		n, err := strconv.ParseFloat(value, 64)
+		if err != nil || math.IsNaN(n) || n <= 0 {
+			return fmt.Errorf("must be a number above 0, got %s", value)
+		}
+	}
 	return nil
 }
 
