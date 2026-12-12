@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -39,6 +40,7 @@ type serveConfig struct {
 	fsync          bool
 	alertsPerUser  int
 	cacheMegabytes int
+	debugAddr      string
 }
 
 func init() {
@@ -63,6 +65,7 @@ func init() {
 	f.BoolVar(&cfg.fsync, "fsync", envOr("FSYNC", "true") != "false", "fsync the state log on every alert commit")
 	f.IntVar(&cfg.alertsPerUser, "alerts-per-user", envInt("ALERTS_PER_USER", 100000), "alerts kept per user")
 	f.IntVar(&cfg.cacheMegabytes, "cache-mb", envInt("CACHE_MB", 256), "API response cache size in megabytes")
+	f.StringVar(&cfg.debugAddr, "debug-addr", os.Getenv("DEBUG_ADDR"), "serve pprof on this address, for example 127.0.0.1:6060 (off when empty)")
 	root.AddCommand(serve)
 }
 
@@ -117,8 +120,15 @@ func runServe(ctx context.Context, cfg *serveConfig) error {
 	started := time.Now()
 	status := func() any {
 		logBytes, liveBytes, keys := store.Stats()
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
 		return map[string]any{
+			"memory": map[string]any{
+				"heap_mb": mem.HeapAlloc >> 20, "from_os_mb": mem.Sys >> 20,
+				"gc_cycles": mem.NumGC, "goroutines": runtime.NumGoroutine(),
+			},
 			"uptime_seconds": int(time.Since(started).Seconds()),
+			"pid":            os.Getpid(),
 			"stream":         streams.Stats(),
 			"feed":           streamWorker.Feed().Stats(),
 			"market_api":     client.Stats(),
@@ -140,6 +150,9 @@ func runServe(ctx context.Context, cfg *serveConfig) error {
 		WriteTimeout:      180 * time.Second, // a backtest may wait for the next credit minute
 		IdleTimeout:       120 * time.Second,
 	}
+	if cfg.debugAddr != "" {
+		go serveProfiles(cfg.debugAddr, log)
+	}
 	errs := make(chan error, 1)
 	go func() { errs <- server.ListenAndServe() }()
 	log.Info("engine listening", "addr", cfg.addr, "shards", cfg.shards, "data", cfg.dataDir)
@@ -156,6 +169,20 @@ func runServe(ctx context.Context, cfg *serveConfig) error {
 		return err
 	}
 	return nil
+}
+
+// serveProfiles exposes the runtime profiles on their own listener, which is
+// meant to stay on localhost: it is how the load test finds where time goes.
+func serveProfiles(addr string, log *slog.Logger) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	if err := server.ListenAndServe(); err != nil {
+		log.Warn("profile listener stopped", "addr", addr, "error", err)
+	}
 }
 
 // loadDotEnv sets variables from a KEY=VALUE file without overriding the
