@@ -6,8 +6,9 @@ One binary, one data file, no external services.
 
 This is the engine, built for the hackathon. What a production deployment would need around it (authentication, alert delivery, high availability, backups, bounded state) was thought through and left out on purpose; see [Beyond the hackathon](#beyond-the-hackathon) for the reasons and the build plan.
 
+- **Live instance: <https://twelvedata-api.sumbly.tech/>**
 - UI: `GET /`
-- API description for people and agents: `GET /openapi.json`
+- API description for people and agents: `GET /openapi.json`, and the short version for language models: `GET /llms.txt`
 - Engine state (feed, credits, latency, memory): `GET /status`
 
 Documentation:

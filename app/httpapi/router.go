@@ -20,6 +20,9 @@ var openAPI []byte
 //go:embed ui.html
 var ui []byte
 
+//go:embed llms.txt
+var llms []byte
+
 // Registrar is implemented by every domain controller.
 type Registrar interface {
 	Register(r gin.IRouter)
@@ -43,6 +46,7 @@ func New(log *slog.Logger, status StatusFunc, controllers ...Registrar) *gin.Eng
 
 	r.GET("/", func(c *gin.Context) { c.Data(http.StatusOK, "text/html; charset=utf-8", ui) })
 	r.GET("/openapi.json", func(c *gin.Context) { c.Data(http.StatusOK, "application/json", openAPI) })
+	r.GET("/llms.txt", func(c *gin.Context) { c.Data(http.StatusOK, "text/plain; charset=utf-8", llms) })
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	r.GET("/status", func(c *gin.Context) { c.JSON(http.StatusOK, status()) })
 	for _, ctl := range controllers {

@@ -151,6 +151,7 @@
         "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string"}}}}}}}
       }
     },
+    "/llms.txt": {"get": {"tags": ["engine"], "operationId": "llms", "summary": "A short description of the API for language models, in the llms.txt format", "responses": {"200": {"description": "Markdown as text/plain"}}}},
     "/openapi.json": {
       "get": {"tags": ["engine"], "operationId": "openapi", "summary": "This document", "responses": {"200": {"description": "OpenAPI 3.1"}}}
     }

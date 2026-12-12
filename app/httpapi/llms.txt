@@ -1,0 +1,67 @@
+# Alert Engine
+
+> A market alert engine on Twelve Data. A user creates rules over prices, indicators, fundamentals and news; the engine evaluates each rule for each of its symbols and stores an alert once, when the rule's condition becomes true. The condition must become false before the rule can fire again. Everything is plain JSON over HTTP with no authentication. All paths below are relative to this server.
+
+The complete, machine-readable contract is [/openapi.json](/openapi.json) (OpenAPI 3.1, every route with request and response shapes). This file is the short version.
+
+## Endpoints
+
+- [POST /users/{user_id}/rules](/openapi.json): create a rule. The user id is any string you choose; users are created on first use. Returns 201 with the rule and its `rule_id`.
+- [GET /users/{user_id}/rules](/openapi.json): list a user's rules, oldest first.
+- [GET /users/{user_id}/rules/{rule_id}](/openapi.json): get one rule.
+- [DELETE /users/{user_id}/rules/{rule_id}](/openapi.json): delete a rule. It stops firing at once; its past alerts stay.
+- [GET /users/{user_id}/rules/{rule_id}/backtest](/openapi.json): replay a daily rule (or a price-only rule) over the last daily candles and list the dates it would have fired. `?days=` sets how many.
+- [GET /users/{user_id}/alerts](/openapi.json): a user's alerts, oldest first. `?since=` (an RFC 3339 time) and `?limit=` narrow the list.
+- [POST /eval/ticks](/openapi.json): feed test ticks for symbols that start with `EVAL:`. Live symbols get their ticks from the WebSocket feed.
+- [GET /status](/status): feed state, API credit use, store size, tick-to-alert latency.
+- [GET /healthz](/healthz): liveness, `{"status":"ok"}`.
+- [GET /](/): the web UI, a rule builder with a live alert list.
+
+## Rules
+
+A rule is `{"name": "...", "symbols": ["..."], "condition": {...}}`. It is evaluated for each symbol separately.
+
+A condition is either a comparison, `{"left": operand, "op": operator, "right": operand}`, or a group, `{"all": [conditions]}` or `{"any": [conditions]}`. Groups nest.
+
+Operators: `gt`, `gte`, `lt`, `lte`, `crosses_above`, `crosses_below`. A crossing compares this tick or candle with the symbol's previous one.
+
+Operands:
+
+- `{"value": 1.09}`: a constant.
+- `{"price": {}}`: the latest price (the tick on stream rules, the daily close on daily rules).
+- `{"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}`: a technical indicator. Intervals `1min`, `5min`, `15min`, `30min`, `1h` make a stream rule; `1day` makes a daily rule. Indicators with several lines take `"output"` (for example `"macd_signal"`); without it the first line is used.
+- `{"field": "statistics.valuations_metrics.trailing_pe"}`: a fundamental value, by its path in the Twelve Data response. Daily rules only.
+- `{"news": {}}`: the number of new news items for the symbol. Daily rules only.
+
+A rule is a stream rule or a daily rule. Mixing intraday indicators with `1day` indicators, fields or news is a 400.
+
+## Examples
+
+Price crossing a level, checked on every tick:
+
+```json
+{"name": "EUR/USD breaks 1.09", "symbols": ["EUR/USD"], "condition": {"left": {"price": {}}, "op": "crosses_above", "right": {"value": 1.09}}}
+```
+
+Two indicator conditions on 5-minute candles:
+
+```json
+{"name": "BTC oversold", "symbols": ["BTC/USD"], "condition": {"all": [{"left": {"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}, "op": "lt", "right": {"value": 30}}, {"left": {"price": {}}, "op": "lt", "right": {"indicator": {"name": "sma", "interval": "5min", "time_period": 20}}}]}}
+```
+
+A daily rule with a fundamental, on two symbols:
+
+```json
+{"name": "Value breakout", "symbols": ["AAPL", "MSFT"], "condition": {"all": [{"left": {"price": {}}, "op": "crosses_above", "right": {"indicator": {"name": "sma", "interval": "1day", "time_period": 50}}}, {"left": {"field": "statistics.valuations_metrics.trailing_pe"}, "op": "lt", "right": {"value": 30}}]}}
+```
+
+## Alerts
+
+An alert has `alert_id`, `rule_id`, `rule_name`, `user_id`, `symbol`, `triggered_at`, `detected_at` and `values` (the numbers that made the condition true). `triggered_at` is the moment of the price for stream rules and the date of the daily candle for daily rules. Alerts survive a restart and are never repeated for the same firing.
+
+## Errors and conventions
+
+- Every error is `{"error": "reason"}`. A 400 reason starts with the JSON path of the problem, for example `condition.all[1].left.indicator.interval: unsupported interval`.
+- A rule is validated when it is created: unknown operators, indicators, outputs, intervals and out-of-range parameters are a 400, not a rule that never fires.
+- Times are RFC 3339 in UTC with milliseconds.
+- A stream rule on a symbol the live feed does not carry (stocks on some plans) never fires; use a daily rule for it. `GET /status` lists such symbols under `feed.rejected_symbols`.
