@@ -123,8 +123,11 @@ func (sh *shard) onTick(t market.Tick, cs *changeset) {
 		sh.symbols[t.Symbol] = s
 	}
 	if s.seq > 0 && t.Time.Before(s.lastTime) {
-		// Eval ticks are validated before they get here; on the feed a
-		// late tick is dropped rather than rewriting closed candles.
+		// Eval ticks are validated before they get here. On the feed, an
+		// event stamped with an older minute is a correction to the close
+		// of a candle that is already closed, not a new price: it must not
+		// move the current price or fire a rule. Closed candles are not
+		// rewritten, so it is counted and left out.
 		sh.outOfOrder.Add(1)
 		return
 	}
@@ -167,7 +170,7 @@ func (sh *shard) evaluate(s *symbolState, b *binding, t market.Tick, cs *changes
 		RuleName:    b.rule.Name,
 		UserID:      b.rule.UserID,
 		Symbol:      s.name,
-		TriggeredAt: alert.Time{Time: t.Time},
+		TriggeredAt: alert.Time{Time: t.Moment()},
 		DetectedAt:  alert.Time{Time: time.Now().UTC()},
 		Values:      values(b.bound),
 	})

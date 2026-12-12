@@ -478,3 +478,54 @@ func TestOrderCheckSurvivesRestart(t *testing.T) {
 	}
 	e.feed(at("EVAL:A", 10, 6))
 }
+
+// On the WebSocket feed an event's timestamp is the minute the price
+// belongs to. The moment of the price is when the event arrives, and that
+// is what the alert reports; an eval tick carries its own moment.
+func TestTriggeredAtIsTheMomentOfThePrice(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.rule("live", "BTC/USD", priceAbove10)
+	e.rule("eval", "EVAL:A", priceAbove10)
+
+	minute := t0.Truncate(time.Minute)
+	arrived := minute.Add(41*time.Second + 250*time.Millisecond)
+	e.feed(market.Tick{Symbol: "BTC/USD", Price: 11, Time: minute, Arrived: arrived})
+	e.feed(at("EVAL:A", 7, 11))
+
+	live, eval := e.alertsOf("live"), e.alertsOf("eval")
+	if len(live) != 1 || len(eval) != 1 {
+		t.Fatalf("%d live and %d eval alerts, want one each", len(live), len(eval))
+	}
+	if got := live[0].TriggeredAt.Time; !got.Equal(arrived) {
+		t.Errorf("feed alert triggered_at = %s, want the arrival time %s", got, arrived)
+	}
+	if got, want := eval[0].TriggeredAt.Time, t0.Add(7*time.Second); !got.Equal(want) {
+		t.Errorf("eval alert triggered_at = %s, want the tick's own time %s", got, want)
+	}
+}
+
+// A feed event with an older minute corrects a closed candle. It is not a
+// new price: it neither fires a rule nor becomes the previous price of the
+// next crossing.
+func TestOlderMinuteOnTheFeedIsNotAPrice(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.rule("u1", "BTC/USD", crossesAbove10)
+	minute := t0.Truncate(time.Minute)
+	tick := func(min int, sec int, price float64) market.Tick {
+		return market.Tick{Symbol: "BTC/USD", Price: price, Time: minute.Add(time.Duration(min) * time.Minute), Arrived: minute.Add(time.Duration(min)*time.Minute + time.Duration(sec)*time.Second)}
+	}
+	e.feed(tick(0, 10, 12)) // above the level
+	e.feed(tick(1, 5, 12.5))
+	correction := tick(0, 0, 9) // minute 0 again, after minute 1 has begun
+	correction.Arrived = minute.Add(66 * time.Second)
+	// The way the feed delivers it. The shard's queue is first in, first
+	// out, so the batch fed next is applied after it.
+	e.stream.Ingest(correction)
+	e.feed(tick(1, 20, 13)) // 12.5 -> 13: no crossing; 9 -> 13 would be one
+	if got := e.alertsOf("u1"); len(got) != 0 {
+		t.Fatalf("%d alerts, want none: the correction is not a price", len(got))
+	}
+	if st := e.stream.Stats(); st.OutOfOrder != 1 {
+		t.Errorf("corrections counted: %d, want 1", st.OutOfOrder)
+	}
+}

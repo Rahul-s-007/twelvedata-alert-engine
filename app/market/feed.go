@@ -18,9 +18,25 @@ import (
 type Tick struct {
 	Symbol string
 	Price  float64
-	// Time is the tick's own timestamp, which is what an alert reports as
-	// triggered_at.
+	// Time is the timestamp the tick carries. It orders a symbol's ticks
+	// and decides which candle a price belongs to. For an eval tick it is
+	// also the moment of the price. On the WebSocket feed it is only the
+	// minute the price belongs to; an event with an older minute than the
+	// last one is a correction to a closed candle's close, not a new price.
 	Time time.Time
+	// Arrived is when a feed event was read off the socket, which is the
+	// moment of that price. Zero for ticks that carry their own moment.
+	Arrived time.Time
+}
+
+// Moment is the moment of the price, which an alert reports as
+// triggered_at: the arrival time of a feed event, the tick's own timestamp
+// otherwise.
+func (t Tick) Moment() time.Time {
+	if !t.Arrived.IsZero() {
+		return t.Arrived
+	}
+	return t.Time
 }
 
 // FeedConfig configures the WebSocket price feed.
@@ -183,8 +199,9 @@ func (f *Feed) read(conn *websocket.Conn) error {
 				continue
 			}
 			f.ticks.Add(1)
-			f.lastTick.Store(time.Now().UnixNano())
-			t := Tick{Symbol: msg.Symbol, Price: msg.Price, Time: time.Unix(msg.Timestamp, 0).UTC()}
+			now := time.Now()
+			f.lastTick.Store(now.UnixNano())
+			t := Tick{Symbol: msg.Symbol, Price: msg.Price, Time: time.Unix(msg.Timestamp, 0).UTC(), Arrived: now.UTC()}
 			f.cfg.OnTick(t)
 			// A rule may name the exchange ("RY:TSX"); the feed reports
 			// the bare symbol plus the exchange.
