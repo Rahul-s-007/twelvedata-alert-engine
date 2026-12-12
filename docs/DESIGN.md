@@ -201,7 +201,7 @@ The hackathon scores the engine: correct alerts, no duplicates, restart, scale. 
 | Backups and corruption handling | One log file on local disk | Off-machine copies, restore drills, and stopping on a failed write or a damaged log |
 | Bounded state | Everything in memory, about 1.1 GB per million alerts | Retention, archival to cold storage, paginated reads by default |
 
-Each plan below has a goal, steps in build order, how it would be tested and a finish line. Efforts are rough estimates for one engineer.
+Each plan below has a goal, steps in build order, how it would be tested and a finish line.
 
 ### Authentication and tenancy
 
@@ -219,7 +219,6 @@ Each plan below has a goal, steps in build order, how it would be tested and a f
 
 - *Tested by:* table tests for the middleware (no key, revoked key, wrong tenant, read-only key writing); a randomised test in which two tenants create, list and delete at once and neither ever sees the other's data; the public evals run with a key.
 - *Done when:* no endpoint except `/healthz` answers without a key, and the cross-tenant test passes.
-- *Effort:* about 4 days.
 
 ### Alert delivery
 
@@ -237,7 +236,6 @@ Each plan below has a goal, steps in build order, how it would be tested and a f
 
 - *Tested by:* a fake receiver that fails several times, times out or answers 500; `kill -9` between the alert's commit and its delivery, repeated under load; the storm scenario of the load test with delivery switched on, to show the tick path is not slowed.
 - *Done when:* in a `kill -9` loop against a flaky receiver, every alert id arrives at least once and none is missing.
-- *Effort:* about a week for webhooks, about 3 days for each further channel.
 
 ### High availability
 
@@ -255,7 +253,6 @@ Each plan below has a goal, steps in build order, how it would be tested and a f
 
 - *Tested by:* the crash scenario of the load test extended to two engines (kill the leader under load, compare alert totals with the reference); a network split in which the old leader must be refused; a fake-market test with a hole in the feed for the backfill.
 - *Done when:* killing the leader under the load test loses and repeats nothing, and writes resume within ten seconds.
-- *Effort:* about 3 days for backfill and stale-feed detection, 2 to 3 weeks for standby and failover.
 
 ### Backups and corruption handling
 
@@ -274,7 +271,6 @@ Each plan below has a goal, steps in build order, how it would be tested and a f
 
 - *Tested by:* a file wrapper in the storage tests that fails the Nth write, writes short or fails the sync; the corruption cases from the review (a flipped byte, truncation at any offset, appended garbage, an empty file) as tests with the expected outcome each; a backup and restore round trip.
 - *Done when:* every corruption case is either recovered completely or refused loudly, and the restore drill passes.
-- *Effort:* about 3 days for steps 1 to 3, about a week and a half for the rest.
 
 ### Bounded state
 
@@ -291,15 +287,14 @@ Each plan below has a goal, steps in build order, how it would be tested and a f
 
 - *Tested by:* the storm scenario of the load test with a ceiling on memory; a property test that the pages of a listing, joined, equal the full list, also across a restart; retention under a fake clock.
 - *Done when:* ten million stored alerts fit in under 1 GB of memory and every listing is paged.
-- *Effort:* about 2 days for steps 1 and 2, about 2 weeks for the rest.
 
 ### Order of work
 
-| Phase | What | Why this order | Rough effort |
-|-------|------|----------------|--------------|
-| 1. Safe to expose | Authentication, quotas and rate limits; fail-stop writes and strict replay; pagination and retention | Nothing else is safe on a public address without them, and the two silent-failure cases are small to close | 1.5 weeks |
-| 2. A product | Webhook delivery through the outbox; gap backfill and stale-feed detection | Alerts that are pushed, and none missed for good after a restart | 2 weeks |
-| 3. Survive a lost machine | Segmented log, backups, restore tools and drill; hot and cold alerts | Needs the segments; removes the memory ceiling | 3 weeks |
-| 4. No downtime | Standby by log shipping, lease and failover, deploys without downtime; email and push; archive | Reuses the segments and shipping of phase 3 | 3 to 4 weeks |
+| Phase | What | Why this order |
+|-------|------|----------------|
+| 1. Safe to expose | Authentication, quotas and rate limits; fail-stop writes and strict replay; pagination and retention | Nothing else is safe on a public address without them, and the two silent-failure cases are small to close |
+| 2. A product | Webhook delivery through the outbox; gap backfill and stale-feed detection | Alerts that are pushed, and none missed for good after a restart |
+| 3. Survive a lost machine | Segmented log, backups, restore tools and drill; hot and cold alerts | Needs the segments; removes the memory ceiling |
+| 4. No downtime | Standby by log shipping, lease and failover, deploys without downtime; email and push; archive | Reuses the segments and shipping of phase 3 |
 
 Each phase leaves a system that can run on its own, and each step is checked the way the engine was: an independent reference, a randomised test and a `kill -9` loop.
