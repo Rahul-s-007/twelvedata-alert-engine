@@ -98,10 +98,10 @@ The hot symbol is now limited by writing its alerts (41 per tick in that scenari
 In order of how soon a real deployment would meet them:
 
 1. **Many compound or indicator rules on one symbol.** These are still walked on every tick, about 35 ns each. Indicator rules could be skipped on ticks that do not close a candle, since their indicator values do not change in between; rules that also read the price could not.
-2. **Memory grows with stored alerts.** About 0.45 KB of live data per alert, all in memory; with the garbage collector's headroom, about 1.1 KB of RSS. A million alerts is roughly 1.1 GB. The cap is `--alerts-per-user` (100,000). Fix: keep alert bodies on disk and only the index (48 bytes per alert) in memory, or lower the cap.
+2. **Memory grows with stored alerts.** About 0.45 KB of live data per alert, all in memory; with the garbage collector's headroom, about 1.1 KB of RSS. A million alerts is roughly 1.1 GB. The cap is `--alerts-per-user` (1,000,000 by default; it was 100,000 during these runs). Fix: keep alert bodies on disk and only the index (48 bytes per alert) in memory, or lower the cap.
 3. **Restart time grows with the store.** 0.12 s at demo size, 4.8 s at 1.46 M alerts, almost all of it reading the log back. Fix: the same as above (less to load), or a periodic snapshot.
 4. **JSON and garbage collection in batch ingest.** At a million ticks per second the profile is request decoding (12%) and the collector (17%); rule evaluation is 2%. Fix: decode ticks with a streaming decoder into a reused buffer.
 5. **One commit costs one disk sync.** The floor for a single-tick request is one to two syncs (p50 14.7 ms here, since requests share them). On Linux with a faster `fdatasync` it is lower; `--fsync=false` removes it at the cost of durability across power loss (it still survives `kill -9`).
-6. **`GET /alerts` has no default page size.** A user with 100,000 alerts gets them all unless `limit` is given. It is fast now, since nothing is re-encoded, but the response is large.
+6. **`GET /alerts` has no default page size.** A user with a million alerts gets them all unless `limit` is given. It is fast now, since nothing is re-encoded, but the response is large.
 
 Not found: a wrong alert, a lost alert, a duplicate, a failed read, a data race (`go test -race`), or an error in the engine log under any scenario.

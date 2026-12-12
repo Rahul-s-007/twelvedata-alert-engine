@@ -32,6 +32,48 @@ Documentation:
 | 8 | News and earnings | done | `{"news": {}}` operand, one alert per press release; earnings through `field` |
 | 9 | UI | done | rule builder with templates, live alerts, inline backtests; checked in the browser with no console errors |
 
+## Our own load and stress tests
+
+**Why.** The organisers' public evals are a starting point: 25 cases and 3 restart checks that ask whether a rule fires at all, on a handful of rules. They cover levels 1 to 3 and fundamentals, and say nothing about levels 4 and 5 or about what happens with 20,000 rules, a million alerts or a `kill -9` in the middle of a batch. The hidden evals and the review look at exactly that ("reliability and correctness under load"), and passing the public set showed where the engine works, not where it breaks. So we built our own tests to push it until it bent, measured it there, fixed what we found and measured again.
+
+**What we built.**
+
+- **`alertengine loadtest`** ([internal/loadtest](internal/loadtest)): ten scenarios against a running engine, each ending in a correctness check, with the results written as JSON. Full report: [docs/LOADTEST.md](docs/LOADTEST.md).
+- **An independent reference.** Speed without correctness is not a result. The load test carries its own small model of the rules, sharing no code with the engine, and compares alert totals and sampled users' alerts with what the engine stored.
+- **A fake Twelve Data** (`alertengine fake-market`): REST and a WebSocket feed at any tick rate, so tests run at speeds the real feed never reaches and spend no API credits.
+- **`evals/selfcheck.py`**: levels 4 and 5 against a reference, which the public evals do not cover: 10 indicator rules, then 6,000 rules for 50 users, plus the batch rules of `/eval/ticks` (out of order is a 400 and applies nothing).
+- **Profiling on demand**: `--debug-addr` serves pprof, and `/status` reports queue depth, latency percentiles and memory, so a slow scenario can be explained, not just observed.
+
+**What each scenario is for.**
+
+| Scenario | What it does | What it tests |
+|---|---|---|
+| `rules` | 1,000 users create 20,000 rules over 64 connections | the API's write path: one durable write per request |
+| `ingest` | 2,000,000 ticks in batches over those 20,000 rules | raw tick throughput |
+| `single` | 20,000 requests of one tick each | the cost of one commit per request |
+| `hot` | 20,000 rules on a single symbol | fan-out on one symbol, the worst case for rule lookup |
+| `storm` | every second tick fires 100 rules on 100 symbols | the alert write path: a million alerts |
+| `indicators` | 200 symbols with 40 indicators each over 100 minutes of candles | candle building and indicator updates |
+| `readers` | 32 connections list alerts and rules during ingestion | readers against writers |
+| `symbols` | 200,000 symbols seen once | memory and storage per symbol |
+| `crash` | `kill -9` five times at random moments during ingestion | nothing lost, nothing repeated |
+| `live` | 1,000 symbols on the WebSocket feed at 50 ticks/s each | the live path: queues and tick-to-alert latency |
+
+**What it found, and what that changed.** The first full run passed every correctness check and was slow. The profile showed why: over 60 seconds of "full load" on a 10-core machine the engine used 10.9 seconds of CPU. It was waiting on the disk, not working.
+
+| Found | Fix | Effect |
+|---|---|---|
+| Three locks were held across a disk sync (tick endpoint, alert repository, rule service), so requests queued behind a 4 ms sync one at a time | No lock is held across a sync; requests that arrive together share one | rule creation 273 to 6,779 per second; batch ticks 138,000 to 1.2 million per second; single-tick requests 252 to 4,077 per second |
+| Every alert was in memory twice, once stored and once decoded | Alerts are kept once and served as the stored bytes | peak memory 2.4 GB to 1.6 GB; restart with 1.46 million alerts 9.6 s to 4.8 s; reads during writes p99 26 ms to 7.6 ms |
+| Every symbol allocated maps it rarely used | Allocated on first use | 141 MB less for 200,000 symbols |
+| A tick walked every rule on its symbol, so throughput fell as rules grew | Price rules indexed by level | 20,000 rules on one symbol: 1,186 to 6,676 ticks per second |
+| Alerts detected in the same millisecond could be listed in a different order after a restart | A total order: detection time, tick time, id | the same list before and after a restart |
+| Live tick-to-alert latency p50 44 ms, p99 82 ms | Follows from the lock fixes | p50 5 ms, p99 20 ms |
+
+**What it showed.** In every run, before and after the fixes, all 15 correctness checks pass: each alert total equals the reference (155,857, 207,672 and 1,002,500 in three of the scenarios), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion nothing was lost or repeated. The same tests now guard later changes: after the six fixes from the adversarial review, the public evals, the self-check and the tick scenarios of the load test were run again before the push.
+
+The scenarios that still bend the engine, and what to do about each, are listed at the end of the [report](docs/LOADTEST.md).
+
 ## Run
 
 ```bash
