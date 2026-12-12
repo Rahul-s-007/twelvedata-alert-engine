@@ -29,6 +29,8 @@ cp .env.example .env        # put TWELVEDATA_API_KEY and EVAL_TOKEN in it
 go run . serve              # http://localhost:8080
 ```
 
+`./run.sh` builds the binary and restarts it whenever it exits, which is how the public instance runs (`kill -9` it and it is back in a fraction of a second).
+
 Or with Docker:
 
 ```bash
