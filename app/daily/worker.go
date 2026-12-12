@@ -113,6 +113,10 @@ func (s *Service) runSymbol(ctx context.Context, symbol string) {
 	switch {
 	case ctx.Err() != nil:
 		return
+	case s.again[symbol]:
+		delete(s.again, symbol)
+		s.due[symbol] = now
+		s.signal()
 	case market.IsNoData(err):
 		s.log.Warn("no daily data for symbol; its rules cannot fire", "symbol", symbol, "error", err)
 		s.due[symbol] = now.Add(noDataCheck)

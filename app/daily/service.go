@@ -38,7 +38,10 @@ type Service struct {
 	newsDue  map[string]time.Time             // symbol -> next news poll
 	retries  map[string]int                   // symbol -> checks without a new candle
 	running  map[string]bool
-	wake     chan struct{}
+	// again marks symbols that got a new rule while being evaluated: the
+	// run in progress may have missed it, so they are evaluated once more.
+	again map[string]bool
+	wake  chan struct{}
 }
 
 // NewService returns the daily service.
@@ -47,7 +50,7 @@ func NewService(client *market.Client, alerts *alert.Service, store *storage.Sto
 		client: client, alerts: alerts, store: store, log: log, now: time.Now,
 		bySymbol: make(map[string]map[string]*rule.Rule),
 		due:      make(map[string]time.Time), newsDue: make(map[string]time.Time),
-		retries: make(map[string]int), running: make(map[string]bool),
+		retries: make(map[string]int), running: make(map[string]bool), again: make(map[string]bool),
 		wake: make(chan struct{}, 1),
 	}
 }
@@ -66,6 +69,9 @@ func (s *Service) RuleAdded(r *rule.Rule) {
 		}
 		s.bySymbol[symbol][r.ID] = r
 		s.due[symbol] = now
+		if s.running[symbol] {
+			s.again[symbol] = true
+		}
 		if r.Profile.News {
 			s.newsDue[symbol] = now
 		}
@@ -88,6 +94,7 @@ func (s *Service) RuleRemoved(r *rule.Rule) {
 			delete(s.due, symbol)
 			delete(s.newsDue, symbol)
 			delete(s.retries, symbol)
+			delete(s.again, symbol)
 		}
 		ops = append(ops, storage.Delete(stateKey(r.ID, symbol)))
 	}

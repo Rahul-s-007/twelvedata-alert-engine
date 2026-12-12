@@ -93,7 +93,7 @@ func (s *Service) timeline(ctx context.Context, r *rule.Rule, symbol string, day
 				return nil, err
 			}
 			// A field is the current value: the same on every day.
-			v, ok := lookup(doc, o.Path)
+			v, ok := fieldValue(doc, o)
 			for i := range col {
 				col[i] = condition.Value{V: v, OK: ok}
 			}
@@ -202,6 +202,19 @@ func pickOutput(o *condition.Indicator, values map[string]float64) (float64, boo
 	}
 	sort.Strings(keys)
 	return values[keys[0]], true
+}
+
+// fieldValue reads a field operand from its endpoint's response. The path
+// after the endpoint name is tried first (earnings.earnings.0.surprise_prc
+// is earnings[0].surprise_prc in the /earnings response). Some endpoints
+// wrap their payload in a key named like the endpoint, and a field may
+// leave that wrapper out: statistics.valuations_metrics.trailing_pe is
+// statistics.valuations_metrics.trailing_pe in the /statistics response.
+func fieldValue(doc any, o *condition.Field) (float64, bool) {
+	if v, ok := lookup(doc, o.Path); ok {
+		return v, true
+	}
+	return lookup(doc, append([]string{o.Endpoint}, o.Path...))
 }
 
 // lookup follows path into a decoded JSON document. A number in the path
