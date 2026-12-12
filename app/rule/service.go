@@ -194,6 +194,9 @@ func jsonReason(err error) string {
 	}
 	var typ *json.UnmarshalTypeError
 	if errors.As(err, &typ) {
+		if typ.Field == "" {
+			return "the body must be an object, got " + typ.Value
+		}
 		return typ.Field + " has the wrong type: expected " + typ.Type.String() + ", got " + typ.Value
 	}
 	return err.Error()

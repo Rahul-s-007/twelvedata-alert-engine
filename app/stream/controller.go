@@ -3,7 +3,6 @@ package stream
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -45,16 +44,19 @@ func (ctl *Controller) authorize(c *gin.Context) {
 	}
 }
 
+// maxTicksBody bounds one eval request: several hundred thousand ticks.
+const maxTicksBody = 64 << 20
+
 type ticksInput struct {
-	Ticks []struct {
+	Ticks *[]struct {
 		Symbol    string          `json:"symbol"`
-		Price     json.RawMessage `json:"price"`
+		Price     *float64        `json:"price"`
 		Timestamp json.RawMessage `json:"timestamp"`
 	} `json:"ticks"`
 }
 
 func (ctl *Controller) ticks(c *gin.Context) {
-	body, err := httpx.Body(c)
+	body, err := httpx.Body(c, maxTicksBody)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
@@ -64,15 +66,18 @@ func (ctl *Controller) ticks(c *gin.Context) {
 		httpx.Fail(c, apierr.New(apierr.Invalid, `body must be {"ticks": [{"symbol", "price", "timestamp"}]}: %s`, err))
 		return
 	}
-	ticks := make([]market.Tick, len(in.Ticks))
-	for i, t := range in.Ticks {
+	if in.Ticks == nil {
+		httpx.Fail(c, apierr.New(apierr.Invalid, `ticks: missing; body must be {"ticks": [{"symbol", "price", "timestamp"}]}`))
+		return
+	}
+	ticks := make([]market.Tick, len(*in.Ticks))
+	for i, t := range *in.Ticks {
 		if strings.TrimSpace(t.Symbol) == "" {
 			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].symbol: missing", i))
 			return
 		}
-		var price float64
-		if err := json.Unmarshal(t.Price, &price); err != nil || math.IsNaN(price) || math.IsInf(price, 0) {
-			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].price: must be a finite number", i))
+		if t.Price == nil {
+			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].price: missing; must be a number", i))
 			return
 		}
 		at, err := tickTime(t.Timestamp)
@@ -80,7 +85,7 @@ func (ctl *Controller) ticks(c *gin.Context) {
 			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].timestamp: %s", i, err))
 			return
 		}
-		ticks[i] = market.Tick{Symbol: t.Symbol, Price: price, Time: at}
+		ticks[i] = market.Tick{Symbol: t.Symbol, Price: *t.Price, Time: at}
 	}
 	if err := ctl.service.Feed(c.Request.Context(), ticks); err != nil {
 		httpx.Fail(c, err)

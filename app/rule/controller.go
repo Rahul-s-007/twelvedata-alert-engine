@@ -30,7 +30,7 @@ func (ctl *Controller) create(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	body, err := httpx.Body(c)
+	body, err := httpx.Body(c, httpx.MaxBody)
 	if err != nil {
 		httpx.Fail(c, err)
 		return

@@ -15,8 +15,8 @@ import (
 	"alertengine/app/apierr"
 )
 
-// MaxBody bounds request bodies.
-const MaxBody = 8 << 20
+// MaxBody bounds an ordinary request body.
+const MaxBody = 1 << 20
 
 // TimeFormat is RFC 3339 in UTC with milliseconds, the format of every
 // time the API returns.
@@ -42,13 +42,13 @@ func Fail(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(status, gin.H{"error": msg})
 }
 
-// Body reads the request body up to MaxBody.
-func Body(c *gin.Context) ([]byte, error) {
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, MaxBody))
+// Body reads the request body, up to limit bytes.
+func Body(c *gin.Context, limit int64) ([]byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			return nil, apierr.New(apierr.Invalid, "body is larger than %d bytes", MaxBody)
+			return nil, apierr.New(apierr.Invalid, "body is larger than %d bytes", limit)
 		}
 		return nil, apierr.New(apierr.Invalid, "could not read the body: %s", err)
 	}
