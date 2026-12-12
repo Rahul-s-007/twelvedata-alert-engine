@@ -78,6 +78,9 @@ The task says a separate code path "defeats the purpose". Both sources produce t
 **`POST /eval/ticks` takes `EVAL:` symbols only.**
 The endpoint is public by the task's rules. If it accepted any symbol, one request could fire false alerts on real rules, and a tick stamped in the future would make the engine drop every later real tick for that symbol as out of order. Any other symbol is a 400 with the reason.
 
+**On the live feed, `triggered_at` is the moment the event arrives.**
+A WebSocket event's timestamp is the minute the price belongs to, not the moment of the price. The engine first reported that timestamp, which made `detected_at - triggered_at` anything from 0 to 60 seconds whatever the engine did. The organisers confirmed the reading: the moment of the price is its arrival, latency is measured from there, and an event with an older minute is a correction to a closed candle's close. So a feed tick carries two times: the minute, which orders ticks and picks the candle, and the arrival time, which the alert reports. A correction is not a new price: it fires nothing and does not become the previous price of a crossing. Closed candles are not rewritten, because re-seeding an indicator from the 256 candles kept would move its value more than the correction does. Eval ticks carry their own moment, as the task says.
+
 **A batch is checked before it is applied.**
 Order is validated for the whole request against the last tick fed per symbol; one out-of-order tick rejects the request and nothing is applied, including ticks for other symbols.
 

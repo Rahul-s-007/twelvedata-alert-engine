@@ -4,8 +4,8 @@ Both test suites, run from scratch on the final engine code: the organisers' pub
 
 | | |
 |---|---|
-| Date | 12 December 2026, 18:05 to 18:17 Dubai time |
-| Code | commit `3350069`; the last commit that changed engine code is `90dd230` |
+| Date | 12 December 2026, 18:21 to 18:25 Dubai time |
+| Code | commit `41d5f8a`, the last commit that changed engine code |
 | Machine | Apple M1 Pro, 10 cores, 16 GB, macOS 15.7, Go 1.26.5 |
 | Engine settings | defaults: 10 shards, disk sync on every commit |
 
@@ -78,7 +78,7 @@ Stream (about 90 s)
   [PASS] S-FIELDS alerts carry ['alert_id', 'detected_at', 'rule_id', 'symbol', 'triggered_at', 'values'] (0 incomplete)
   [PASS] S-ORDER triggered_at is the tick time, not after detected_at
   [PASS] S-UNIQUE alert_id values are unique
-  [INFO] detection latency: median 14.746 s, max 15.006 s (level 5 asks for under 1 s)
+  [INFO] detection latency: median 0.000 s, max 0.000 s (level 5 asks for under 1 s)
   [PASS] S-ISOLATION another user receives none of these alerts
 
 State saved to <scratch>/state.json. Now kill -9 the engine, start it, and run --after-restart.
@@ -95,7 +95,7 @@ Summary
   Score: 25/25 for the levels this run covers
 ```
 
-The `[INFO]` line compares `detected_at` with `triggered_at`. The live feed stamps each tick with the start of its minute, and `triggered_at` is the tick's own time, as the task asks, so the difference includes up to a minute that passed before the tick reached the engine. The engine's own tick-to-alert time is in the load test below.
+The `[INFO]` line is `detected_at` minus `triggered_at`. On the WebSocket feed an event's timestamp is the minute the price belongs to, not the moment of the price; the organisers confirmed that the moment of the price is when the event arrives and that latency is measured from there. So for live prices `triggered_at` is the arrival time, and the figure above is the engine's own delay, rounded by the runner to milliseconds. The same delay under load is in the load test below (`live`).
 
 Then the engine was killed with `kill -9`, started again on the same data directory, and their restart check was run:
 
@@ -141,15 +141,15 @@ Level 4: stream indicators on EVAL symbols
   [PASS] price<bb lower           expected  66, got  66
   [PASS] roc>0.05                 expected  27, got  27
   [PASS] all rsi<45 & price<sma   expected  21, got  21
-  alerts 294, unique ids True, feed batch max 8 ms
-  [PASS] out-of-order batch -> 400 {'error': 'ticks[1]: EVAL:L44735d9 timestamp 2026-12-12T15:55:47.313Z is before the previous tick (2026-12-12T15:5…
+  alerts 294, unique ids True, feed batch max 11 ms
+  [PASS] out-of-order batch -> 400 {'error': 'ticks[1]: EVAL:L4e3824a timestamp 2026-12-12T15:55:47.313Z is before the previous tick (2026-12-12T15:5…
   [PASS] rejected batch applied nothing
   [PASS] public endpoint, no token -> 200
 Level 5: scale (300 users x 20 rules, 500 symbols, 60000 ticks)
-  created 6000 rules in 3.0 s
-  fed 60000 ticks in 0.45 s (133764 ticks/s); batch p50 16 ms, max 18 ms
+  created 6000 rules in 2.8 s
+  fed 60000 ticks in 0.49 s (122258 ticks/s); batch p50 16 ms, max 23 ms
   [PASS] alerts: expected 10185, got 10185, rules with a wrong count: 0
-  status stream: {"shards": 10, "live_symbols": 5, "rule_bindings": 6022, "ticks": 65470, "alerts_fired": 10480, "out_of_order_dropped": 0, "queued_e…
+  status stream: {"shards": 10, "live_symbols": 5, "rule_bindings": 6022, "ticks": 64411, "alerts_fired": 10480, "out_of_order_dropped": 0, "queued_e…
 RESULT: PASS
 ```
 
@@ -163,99 +163,99 @@ RESULT: PASS
 
 | Scenario | Work | Rate | Latency and notes | Correctness against the reference |
 |---|---|---|---|---|
-| `rules` | 20,000 rules in 2.4 s | 8,264 rules/s | request p50 7.1 ms, p99 17.0 ms | throughput only |
-| `ingest` | 2,000,000 ticks in 1.9 s | 1,075,714 ticks/s | request p50 34.9 ms, p99 61.7 ms | PASS alert total: reference 155,857, engine fired 155,857; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
-| `single` | 19,968 ticks in 4.8 s | 4,194 ticks/s | request p50 14.1 ms, p99 27.3 ms | PASS alert total: reference 348, engine fired 348; PASS per-user alerts: 8 of 8 sampled users exact, ids distinct |
-| `hot` | 5,000 ticks in 0.9 s | 5,841 ticks/s | request p50 83.2 ms, p99 137.1 ms | PASS alert total: reference 207,672, engine fired 207,672; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
-| `storm` | 20,000 ticks in 1.6 s | 12,362 ticks/s | request p50 163.7 ms, p99 209.6 ms | PASS alert total: reference 1,002,500, engine fired 1,002,500; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
-| `indicators` | 400,000 ticks in 0.4 s | 1,018,662 ticks/s | request p50 31.5 ms, p99 73.2 ms | PASS indicator rules fire: 15,343 alerts |
-| `readers` | 480,000 ticks in 1.2 s | 395,056 ticks/s | request p50 79.6 ms, p99 332.6 ms; reads: 24,941 requests on 32 connections: p50 1.0 ms, p99 13.7 ms, max 119.2 ms | PASS alert total: reference 21,001, engine fired 21,001; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct; PASS reads succeed under write load: 0 failed |
-| `symbols` | 200,000 new symbols in 0.4 s | 467,445 new symbols/s | request p50 83.2 ms, p99 120.2 ms; 430 bytes of memory per symbol | throughput only |
-| `crash` | 300,000 ticks in 23.7 s | 12,663 ticks/s | 5 kills, 20 requests sent again | PASS engine was killed mid-run: 5 of 5 kills landed; PASS per-user alerts: 20 of 20 sampled users exact, ids distinct |
-| `live` | 749,488 live ticks in 15.0 s | 49,965 live ticks/s | tick to alert: p50 5.898, p99 30.932, max 109.854 | PASS feed keeps up: at most 662 events queued |
+| `rules` | 20,000 rules in 2.8 s | 7,127 rules/s | request p50 8.1 ms, p99 21.6 ms | throughput only |
+| `ingest` | 2,000,000 ticks in 1.7 s | 1,175,447 ticks/s | request p50 33.1 ms, p99 56.5 ms | PASS alert total: reference 155,857, engine fired 155,857; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
+| `single` | 19,968 ticks in 4.5 s | 4,419 ticks/s | request p50 13.1 ms, p99 26.5 ms | PASS alert total: reference 348, engine fired 348; PASS per-user alerts: 8 of 8 sampled users exact, ids distinct |
+| `hot` | 5,000 ticks in 0.8 s | 6,253 ticks/s | request p50 79.1 ms, p99 113.8 ms | PASS alert total: reference 207,672, engine fired 207,672; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
+| `storm` | 20,000 ticks in 2.0 s | 10,040 ticks/s | request p50 192.3 ms, p99 370.8 ms | PASS alert total: reference 1,002,500, engine fired 1,002,500; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct |
+| `indicators` | 400,000 ticks in 0.3 s | 1,264,577 ticks/s | request p50 31.8 ms, p99 39.7 ms | PASS indicator rules fire: 15,343 alerts |
+| `readers` | 480,000 ticks in 1.0 s | 483,803 ticks/s | request p50 78.7 ms, p99 154.3 ms; reads: 19,868 requests on 32 connections: p50 1.2 ms, p99 11.7 ms, max 33.8 ms | PASS alert total: reference 21,001, engine fired 21,001; PASS per-user alerts: 25 of 25 sampled users exact, ids distinct; PASS reads succeed under write load: 0 failed |
+| `symbols` | 200,000 new symbols in 0.3 s | 573,610 new symbols/s | request p50 65.0 ms, p99 100.8 ms; 1389 bytes of memory per symbol | throughput only |
+| `crash` | 300,000 ticks in 24.8 s | 12,078 ticks/s | 5 kills, 17 requests sent again | PASS engine was killed mid-run: 5 of 5 kills landed; PASS per-user alerts: 20 of 20 sampled users exact, ids distinct |
+| `live` | 760,870 live ticks in 15.2 s | 50,015 live ticks/s | tick to alert: p50 5.505, p99 21.495, max 52.287 | PASS feed keeps up: at most 621 events queued |
 
-Peak memory of the engine over the run: 1,653 MB.
+Peak memory of the engine over the run: 1,730 MB.
 
 ```text
 == rules: rule creation storm: many users creating rules at once
-   20,000 rules in 2.42s = 8,263 rules/s
-   request latency ms: p50 7.1  p95 11.9  p99 17.0  max 22.6  (20,000 requests)
-   engine: rss 16 -> 82 MB, store 5 MB log / 5 MB live, 20,000 keys, 20,000 bindings
+   20,000 rules in 2.81s = 7,126 rules/s
+   request latency ms: p50 8.1  p95 13.3  p99 21.6  max 34.8  (20,000 requests)
+   engine: rss 20 -> 85 MB, store 5 MB log / 5 MB live, 20,000 keys, 20,000 bindings
 
 == ingest: tick flood: large batches from parallel senders over thousands of rules
-   2,000,000 ticks in 1.86s = 1,075,714 ticks/s
-   request latency ms: p50 34.9  p95 55.0  p99 61.7  max 62.4  (400 requests)
-   alerts_per_second: 83828
-   engine: rss 82 -> 255 MB, store 94 MB log / 47 MB live, 182,883 keys, 20,000 bindings
+   2,000,000 ticks in 1.70s = 1,175,446 ticks/s
+   request latency ms: p50 33.1  p95 44.7  p99 56.5  max 56.6  (400 requests)
+   alerts_per_second: 91600
+   engine: rss 85 -> 271 MB, store 94 MB log / 47 MB live, 182,883 keys, 20,000 bindings
    [PASS] alert total: reference 155,857, engine fired 155,857
    [PASS] per-user alerts: 25 of 25 sampled users exact, ids distinct
 
 == single: one tick per request from many connections: the cost of a commit
-   19,968 ticks in 4.76s = 4,194 ticks/s
-   request latency ms: p50 14.1  p95 22.2  p99 27.3  max 40.7  (19,968 requests)
-   alerts_per_second: 73
-   engine: rss 255 -> 246 MB, store 100 MB log / 47 MB live, 183,377 keys, 20,064 bindings
+   19,968 ticks in 4.52s = 4,418 ticks/s
+   request latency ms: p50 13.1  p95 21.9  p99 26.5  max 45.3  (19,968 requests)
+   alerts_per_second: 77
+   engine: rss 271 -> 272 MB, store 100 MB log / 47 MB live, 183,377 keys, 20,064 bindings
    [PASS] alert total: reference 348, engine fired 348
    [PASS] per-user alerts: 8 of 8 sampled users exact, ids distinct
 
 == hot: hot symbol: tens of thousands of rules on one symbol
-   5,000 ticks in 0.86s = 5,840 ticks/s
-   request latency ms: p50 83.2  p95 137.1  p99 137.1  max 137.1  (10 requests)
-   alerts_per_second: 242589
-   rules_times_ticks_per_second: 116,813,645
-   engine: rss 246 -> 470 MB, store 175 MB log / 106 MB live, 416,052 keys, 40,064 bindings
+   5,000 ticks in 0.80s = 6,253 ticks/s
+   request latency ms: p50 79.1  p95 113.8  p99 113.8  max 113.8  (10 requests)
+   alerts_per_second: 259727
+   rules_times_ticks_per_second: 125,065,998
+   engine: rss 272 -> 454 MB, store 175 MB log / 106 MB live, 416,052 keys, 40,064 bindings
    [PASS] alert total: reference 207,672, engine fired 207,672
    [PASS] per-user alerts: 25 of 25 sampled users exact, ids distinct
 
 == storm: alert storm: every second tick fires every rule on its symbol
-   20,000 ticks in 1.62s = 12,361 ticks/s
-   request latency ms: p50 163.7  p95 196.5  p99 209.6  max 209.6  (40 requests)
-   alerts_per_second: 619622
-   engine: rss 470 -> 1254 MB, store 513 MB log / 367 MB live, 1,433,652 keys, 50,064 bindings
+   20,000 ticks in 1.99s = 10,039 ticks/s
+   request latency ms: p50 192.3  p95 364.8  p99 370.8  max 370.8  (40 requests)
+   alerts_per_second: 503235
+   engine: rss 454 -> 1279 MB, store 513 MB log / 367 MB live, 1,433,652 keys, 50,064 bindings
    [PASS] alert total: reference 1,002,500, engine fired 1,002,500
    [PASS] per-user alerts: 25 of 25 sampled users exact, ids distinct
 
 == indicators: indicator-heavy rules: 40 distinct indicators per symbol
-   400,000 ticks in 0.39s = 1,018,662 ticks/s
-   request latency ms: p50 31.5  p95 71.4  p99 73.2  max 73.2  (80 requests)
+   400,000 ticks in 0.32s = 1,264,577 ticks/s
+   request latency ms: p50 31.8  p95 39.5  p99 39.7  max 39.7  (80 requests)
    engine_time_spanned: 1h40m0s
-   engine: rss 1254 -> 1332 MB, store 538 MB log / 374 MB live, 1,452,978 keys, 58,064 bindings
+   engine: rss 1279 -> 1301 MB, store 538 MB log / 374 MB live, 1,452,978 keys, 58,064 bindings
    [PASS] indicator rules fire: 15,343 alerts
 
 == readers: readers during writes: alert and rule lists while ticks pour in
-   480,000 ticks in 1.22s = 395,055 ticks/s
-   request latency ms: p50 79.6  p95 209.2  p99 332.6  max 332.6  (96 requests)
-   alerts_per_second: 17284
-   reads: 24,941 requests on 32 connections: p50 1.0 ms, p99 13.7 ms, max 119.2 ms
-   engine: rss 1332 -> 1573 MB, store 555 MB log / 380 MB live, 1,474,055 keys, 58,064 bindings
+   480,000 ticks in 0.99s = 483,803 ticks/s
+   request latency ms: p50 78.7  p95 120.4  p99 154.3  max 154.3  (96 requests)
+   alerts_per_second: 21167
+   reads: 19,868 requests on 32 connections: p50 1.2 ms, p99 11.7 ms, max 33.8 ms
+   engine: rss 1301 -> 1482 MB, store 555 MB log / 380 MB live, 1,474,055 keys, 58,064 bindings
    [PASS] alert total: reference 21,001, engine fired 21,001
    [PASS] per-user alerts: 25 of 25 sampled users exact, ids distinct
    [PASS] reads succeed under write load: 0 failed
 
 == symbols: symbol explosion: a huge number of symbols seen once
-   200,000 new symbols in 0.43s = 467,444 new symbols/s
-   request latency ms: p50 83.2  p95 120.2  p99 120.2  max 120.2  (20 requests)
-   memory_per_symbol_bytes: 430
+   200,000 new symbols in 0.35s = 573,609 new symbols/s
+   request latency ms: p50 65.0  p95 100.8  p99 100.8  max 100.8  (20 requests)
+   memory_per_symbol_bytes: 1389
    store_per_symbol_bytes: 293
-   engine: rss 1573 -> 1653 MB, store 612 MB log / 436 MB live, 1,674,055 keys, 58,064 bindings
+   engine: rss 1482 -> 1730 MB, store 612 MB log / 436 MB live, 1,674,055 keys, 58,064 bindings
 
 == crash: kill -9 during ingestion, five times: nothing lost, nothing repeated
-   300,000 ticks in 23.69s = 12,663 ticks/s
+   300,000 ticks in 24.84s = 12,078 ticks/s
    kills: 5
-   requests_resent: 20
-   requests_split_per_symbol: 2
-   engine: rss 1653 -> 1394 MB, store 630 MB log / 442 MB live, 1,699,364 keys, 60,064 bindings
+   requests_resent: 17
+   requests_split_per_symbol: 3
+   engine: rss 1730 -> 1634 MB, store 630 MB log / 442 MB live, 1,699,364 keys, 60,064 bindings
    [PASS] engine was killed mid-run: 5 of 5 kills landed
    [PASS] per-user alerts: 20 of 20 sampled users exact, ids distinct
 
 == live: live feed flood: the WebSocket path at full rate
-   749,488 live ticks in 15.00s = 49,964 live ticks/s
-   alerts_per_second: 2410
+   760,870 live ticks in 15.21s = 50,015 live ticks/s
+   alerts_per_second: 2350
    dropped_out_of_order: 0
-   max_queued_events: 662
-   tick_to_alert_ms: p50 5.898, p99 30.932, max 109.854 (since engine start)
-   engine: rss 1394 -> 584 MB, store 649 MB log / 453 MB live, 1,737,830 keys, 60,064 bindings
-   [PASS] feed keeps up: at most 662 events queued
+   max_queued_events: 621
+   tick_to_alert_ms: p50 5.505, p99 21.495, max 52.287 (since engine start)
+   engine: rss 1634 -> 800 MB, store 649 MB log / 453 MB live, 1,738,682 keys, 60,064 bindings
+   [PASS] feed keeps up: at most 621 events queued
 ```
 
 ### 2.3 Unit tests, race detector and linters
@@ -268,14 +268,14 @@ golangci-lint run ./...
 ```
 
 ```text
-ok  	alertengine/app/alert	1.512s
-ok  	alertengine/app/condition	1.600s
-ok  	alertengine/app/daily	1.900s
-ok  	alertengine/app/indicator	2.428s
-ok  	alertengine/app/market	3.153s
-ok  	alertengine/app/rule	3.737s
-ok  	alertengine/app/storage	4.453s
-ok  	alertengine/app/stream	7.393s
+ok  	alertengine/app/alert	1.828s
+ok  	alertengine/app/condition	1.798s
+ok  	alertengine/app/daily	2.880s
+ok  	alertengine/app/indicator	2.144s
+ok  	alertengine/app/market	2.989s
+ok  	alertengine/app/rule	2.814s
+ok  	alertengine/app/storage	4.386s
+ok  	alertengine/app/stream	6.939s
 0 issues.
 ```
 

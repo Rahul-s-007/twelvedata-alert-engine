@@ -244,7 +244,7 @@
           "rule_name": {"type": "string"},
           "user_id": {"type": "string"},
           "symbol": {"type": "string"},
-          "triggered_at": {"type": "string", "format": "date-time", "description": "Stream rules: the timestamp of the tick that fired the rule. Daily rules: the date of the daily candle (midnight UTC). News: the publication time."},
+          "triggered_at": {"type": "string", "format": "date-time", "description": "Stream rules: the moment of the price that fired the rule, which is the arrival time of the WebSocket event for live symbols and the tick's own timestamp for EVAL: symbols. Daily rules: the date of the daily candle (midnight UTC). News: the publication time."},
           "detected_at": {"type": "string", "format": "date-time", "description": "When the engine stored the alert."},
           "values": {"type": "object", "description": "Operand values at the moment of firing, keyed by a readable operand name.", "additionalProperties": true}
         }

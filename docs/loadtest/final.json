@@ -9,22 +9,22 @@
         "symbols": 2000,
         "users": 1000
       },
-      "seconds": 2.420235584,
+      "seconds": 2.806261208,
       "ops": 20000,
       "unit": "rules",
-      "per_second": 8263.658353020894,
+      "per_second": 7126.920310548654,
       "request_latency_ms": {
         "count": 20000,
-        "p50": 7.123,
-        "p95": 11.919,
-        "p99": 17,
-        "max": 22.645
+        "p50": 8.138,
+        "p95": 13.27,
+        "p99": 21.602,
+        "max": 34.811
       },
       "engine": {
-        "rss_before_mb": 15.921875,
-        "rss_after_mb": 81.546875,
-        "store_log_mb": 5.11623477935791,
-        "store_live_mb": 4.868279457092285,
+        "rss_before_mb": 20.25,
+        "rss_after_mb": 85.40625,
+        "store_log_mb": 5.11561393737793,
+        "store_live_mb": 4.867658615112305,
         "store_keys": 20000,
         "ticks": 0,
         "alerts_fired": 0,
@@ -40,25 +40,25 @@
         "symbols": 2000,
         "ticks_per_request": 5000
       },
-      "seconds": 1.859229625,
+      "seconds": 1.701480542,
       "ops": 2000000,
       "unit": "ticks",
-      "per_second": 1075714.356692224,
+      "per_second": 1175446.8832474018,
       "request_latency_ms": {
         "count": 400,
-        "p50": 34.882,
-        "p95": 55.046,
-        "p99": 61.663,
-        "max": 62.38
+        "p50": 33.073,
+        "p95": 44.737,
+        "p99": 56.461,
+        "max": 56.562
       },
       "extra": {
-        "alerts_per_second": 83828
+        "alerts_per_second": 91600
       },
       "engine": {
-        "rss_before_mb": 81.546875,
-        "rss_after_mb": 255.046875,
-        "store_log_mb": 93.94333744049072,
-        "store_live_mb": 46.98015880584717,
+        "rss_before_mb": 85.421875,
+        "rss_after_mb": 270.859375,
+        "store_log_mb": 93.94277000427246,
+        "store_live_mb": 46.97953796386719,
         "store_keys": 182883,
         "ticks": 2000000,
         "alerts_fired": 155857,
@@ -87,25 +87,25 @@
         "symbols": 64,
         "ticks_per_request": 1
       },
-      "seconds": 4.760530625,
+      "seconds": 4.518857,
       "ops": 19968,
       "unit": "ticks",
-      "per_second": 4194.490398851283,
+      "per_second": 4418.8165281618785,
       "request_latency_ms": {
         "count": 19968,
-        "p50": 14.063,
-        "p95": 22.192,
-        "p99": 27.265,
-        "max": 40.731
+        "p50": 13.141,
+        "p95": 21.864,
+        "p99": 26.49,
+        "max": 45.294
       },
       "extra": {
-        "alerts_per_second": 73
+        "alerts_per_second": 77
       },
       "engine": {
-        "rss_before_mb": 255.046875,
-        "rss_after_mb": 246.265625,
-        "store_log_mb": 100.24883842468262,
-        "store_live_mb": 47.10624122619629,
+        "rss_before_mb": 270.859375,
+        "rss_after_mb": 271.578125,
+        "store_log_mb": 100.2483139038086,
+        "store_live_mb": 47.10562038421631,
         "store_keys": 183377,
         "ticks": 19968,
         "alerts_fired": 348,
@@ -133,26 +133,26 @@
         "symbols": 1,
         "ticks_per_request": 500
       },
-      "seconds": 0.856064375,
+      "seconds": 0.799577833,
       "ops": 5000,
       "unit": "ticks",
-      "per_second": 5840.682250093633,
+      "per_second": 6253.299921084731,
       "request_latency_ms": {
         "count": 10,
-        "p50": 83.193,
-        "p95": 137.073,
-        "p99": 137.073,
-        "max": 137.073
+        "p50": 79.139,
+        "p95": 113.85,
+        "p99": 113.85,
+        "max": 113.85
       },
       "extra": {
-        "alerts_per_second": 242589,
-        "rules_times_ticks_per_second": "116,813,645"
+        "alerts_per_second": 259727,
+        "rules_times_ticks_per_second": "125,065,998"
       },
       "engine": {
-        "rss_before_mb": 246.265625,
-        "rss_after_mb": 469.515625,
-        "store_log_mb": 174.8151912689209,
-        "store_live_mb": 106.11919593811035,
+        "rss_before_mb": 271.578125,
+        "rss_after_mb": 454.4375,
+        "store_log_mb": 174.81509590148926,
+        "store_live_mb": 106.11900424957275,
         "store_keys": 416052,
         "ticks": 5000,
         "alerts_fired": 207672,
@@ -180,25 +180,25 @@
         "symbols": 100,
         "ticks_per_request": 500
       },
-      "seconds": 1.61792125,
+      "seconds": 1.9921075830000001,
       "ops": 20000,
       "unit": "ticks",
-      "per_second": 12361.541082422893,
+      "per_second": 10039.618427575655,
       "request_latency_ms": {
         "count": 40,
-        "p50": 163.737,
-        "p95": 196.482,
-        "p99": 209.559,
-        "max": 209.559
+        "p50": 192.286,
+        "p95": 364.846,
+        "p99": 370.763,
+        "max": 370.763
       },
       "extra": {
-        "alerts_per_second": 619622
+        "alerts_per_second": 503235
       },
       "engine": {
-        "rss_before_mb": 469.703125,
-        "rss_after_mb": 1253.578125,
-        "store_log_mb": 513.1299829483032,
-        "store_live_mb": 367.1558599472046,
+        "rss_before_mb": 454.4375,
+        "rss_after_mb": 1279.15625,
+        "store_log_mb": 513.1296157836914,
+        "store_live_mb": 367.1553955078125,
         "store_keys": 1433652,
         "ticks": 20000,
         "alerts_fired": 1002500,
@@ -226,25 +226,25 @@
         "senders": 8,
         "symbols": 200
       },
-      "seconds": 0.392671875,
+      "seconds": 0.316311292,
       "ops": 400000,
       "unit": "ticks",
-      "per_second": 1018662.2100194978,
+      "per_second": 1264577.0483590576,
       "request_latency_ms": {
         "count": 80,
-        "p50": 31.526,
-        "p95": 71.44,
-        "p99": 73.209,
-        "max": 73.209
+        "p50": 31.821,
+        "p95": 39.544,
+        "p99": 39.709,
+        "max": 39.709
       },
       "extra": {
         "engine_time_spanned": "1h40m0s"
       },
       "engine": {
-        "rss_before_mb": 1253.578125,
-        "rss_after_mb": 1332.15625,
-        "store_log_mb": 537.8514575958252,
-        "store_live_mb": 374.10859966278076,
+        "rss_before_mb": 1279.15625,
+        "rss_after_mb": 1301.359375,
+        "store_log_mb": 537.8508405685425,
+        "store_live_mb": 374.10813331604004,
         "store_keys": 1452978,
         "ticks": 400000,
         "alerts_fired": 15343,
@@ -267,26 +267,26 @@
         "symbols": 2000,
         "ticks_per_request": 5000
       },
-      "seconds": 1.215017791,
+      "seconds": 0.992138459,
       "ops": 480000,
       "unit": "ticks",
-      "per_second": 395055.94367054006,
+      "per_second": 483803.4405840929,
       "request_latency_ms": {
         "count": 96,
-        "p50": 79.559,
-        "p95": 209.239,
-        "p99": 332.643,
-        "max": 332.643
+        "p50": 78.655,
+        "p95": 120.352,
+        "p99": 154.254,
+        "max": 154.254
       },
       "extra": {
-        "alerts_per_second": 17284,
-        "reads": "24,941 requests on 32 connections: p50 1.0 ms, p99 13.7 ms, max 119.2 ms"
+        "alerts_per_second": 21167,
+        "reads": "19,868 requests on 32 connections: p50 1.2 ms, p99 11.7 ms, max 33.8 ms"
       },
       "engine": {
-        "rss_before_mb": 1332.15625,
-        "rss_after_mb": 1572.515625,
-        "store_log_mb": 555.1150712966919,
-        "store_live_mb": 379.76903438568115,
+        "rss_before_mb": 1301.375,
+        "rss_after_mb": 1482.375,
+        "store_log_mb": 555.1144599914551,
+        "store_live_mb": 379.76856803894043,
         "store_keys": 1474055,
         "ticks": 480000,
         "alerts_fired": 21001,
@@ -313,26 +313,26 @@
     {
       "scenario": "symbols",
       "about": "symbol explosion: a huge number of symbols seen once",
-      "seconds": 0.427858208,
+      "seconds": 0.348668958,
       "ops": 200000,
       "unit": "new symbols",
-      "per_second": 467444.57920975535,
+      "per_second": 573609.9971365962,
       "request_latency_ms": {
         "count": 20,
-        "p50": 83.168,
-        "p95": 120.242,
-        "p99": 120.242,
-        "max": 120.242
+        "p50": 65.007,
+        "p95": 100.767,
+        "p99": 100.767,
+        "max": 100.767
       },
       "extra": {
-        "memory_per_symbol_bytes": 430,
+        "memory_per_symbol_bytes": 1389,
         "store_per_symbol_bytes": 293
       },
       "engine": {
-        "rss_before_mb": 1572.515625,
-        "rss_after_mb": 1653.0625,
-        "store_log_mb": 611.8493566513062,
-        "store_live_mb": 435.73912143707275,
+        "rss_before_mb": 1482.375,
+        "rss_after_mb": 1730.46875,
+        "store_log_mb": 611.8486881256104,
+        "store_live_mb": 435.73865509033203,
         "store_keys": 1674055,
         "ticks": 200000,
         "alerts_fired": 0,
@@ -347,20 +347,20 @@
         "senders": 4,
         "symbols": 200
       },
-      "seconds": 23.690891875,
+      "seconds": 24.837897625,
       "ops": 300000,
       "unit": "ticks",
-      "per_second": 12663.094390151575,
+      "per_second": 12078.316954573565,
       "extra": {
         "kills": 5,
-        "requests_resent": 20,
-        "requests_split_per_symbol": 2
+        "requests_resent": 17,
+        "requests_split_per_symbol": 3
       },
       "engine": {
-        "rss_before_mb": 1653.078125,
-        "rss_after_mb": 1394.125,
-        "store_log_mb": 629.5256576538086,
-        "store_live_mb": 442.216833114624,
+        "rss_before_mb": 1730.46875,
+        "rss_after_mb": 1634.453125,
+        "store_log_mb": 629.5232954025269,
+        "store_live_mb": 442.21638011932373,
         "store_keys": 1699364,
         "ticks": 0,
         "alerts_fired": 0,
@@ -386,31 +386,31 @@
         "bindings": 4000,
         "symbols": 1000
       },
-      "seconds": 15.000315416,
-      "ops": 749488,
+      "seconds": 15.212719042,
+      "ops": 760870,
       "unit": "live ticks",
-      "per_second": 49964.81601983935,
+      "per_second": 50015.3850142998,
       "extra": {
-        "alerts_per_second": 2410,
+        "alerts_per_second": 2350,
         "dropped_out_of_order": 0,
-        "max_queued_events": 662,
-        "tick_to_alert_ms": "p50 5.898, p99 30.932, max 109.854 (since engine start)"
+        "max_queued_events": 621,
+        "tick_to_alert_ms": "p50 5.505, p99 21.495, max 52.287 (since engine start)"
       },
       "engine": {
-        "rss_before_mb": 1394.140625,
-        "rss_after_mb": 584.109375,
-        "store_log_mb": 648.7751750946045,
-        "store_live_mb": 452.6459560394287,
-        "store_keys": 1737830,
-        "ticks": 757000,
-        "alerts_fired": 37716,
+        "rss_before_mb": 1634.453125,
+        "rss_after_mb": 799.5625,
+        "store_log_mb": 649.2021627426147,
+        "store_live_mb": 452.86420822143555,
+        "store_keys": 1738682,
+        "ticks": 772000,
+        "alerts_fired": 38466,
         "rule_bindings": 60064
       },
       "checks": [
         {
           "name": "feed keeps up",
           "ok": true,
-          "detail": "at most 662 events queued"
+          "detail": "at most 621 events queued"
         }
       ]
     }

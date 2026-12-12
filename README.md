@@ -66,11 +66,11 @@ The bottlenecks these runs exposed, the fixes with before and after figures, and
 
 ## Final test runs
 
-Both suites were run once more, from scratch, on the final engine code (12 December, 18:05 to 18:17 Dubai time). The commands, the complete output and the machine are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+Both suites were run once more, from scratch, on the final engine code (12 December, 18:21 to 18:25 Dubai time). The commands, the complete output and the machine are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
 | Suite | Against | Result |
 |---|---|---|
-| Organisers' public evals | the real Twelve Data API and WebSocket feed | 25/25: levels 1 and 2 pass |
+| Organisers' public evals | the real Twelve Data API and WebSocket feed | 25/25: levels 1 and 2 pass; their runner reports a detection latency of 0.000 s |
 | Organisers' restart check | the same engine after `kill -9` | 15/15: level 3 passes; back 0.04 s after the restart |
 | Our level 4/5 self-check | the same engine | pass: 294 indicator alerts exact, 10,185 of 10,185 alerts at scale |
 | Our load and stress test | a second engine on the fake market | 15 of 15 correctness checks over ten scenarios, five `kill -9` included |
@@ -400,7 +400,7 @@ docs/                   design decisions, architecture (diagram and explanation)
 
 ## Assumptions
 
-- The live feed stamps ticks with the start of their minute. `triggered_at` is the tick's own timestamp, as the task asks, so on the live feed it can be up to a minute before `detected_at`. `/status` reports the engine's own tick-to-alert latency.
+- On the WebSocket feed an event's timestamp is the minute the price belongs to, not the moment of the price. The moment of the price is when the event arrives, and that is what an alert reports as `triggered_at` (confirmed by the organisers, who measure latency from there to `detected_at`). The minute decides which candle the price belongs to. An event with an older minute than the last one is a correction to a closed candle's close: it is not a new price, so it fires nothing and does not move the current price; closed candles are not rewritten, and such events are counted in `/status` (`out_of_order_dropped`). For `EVAL:` symbols `triggered_at` is the tick's own timestamp, as the task says.
 - A daily candle is closed at the next UTC midnight for crypto and forex and at 18:00 exchange time for exchanges. The candle of a day still in progress is never used.
 - A backtest starts with the state the rule would have had on the day before the window.
 - In a backtest a `field` has today's value on every day, as the task says.
