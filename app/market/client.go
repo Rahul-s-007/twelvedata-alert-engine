@@ -101,6 +101,11 @@ func (c *Client) Get(ctx context.Context, endpoint string, query url.Values, ttl
 		c.mu.Unlock()
 		select {
 		case <-f.done:
+			if isCancellation(f.err) && ctx.Err() == nil {
+				// The caller that made the request gave up; this one
+				// has not, so it asks again.
+				return c.Get(ctx, endpoint, query, ttl, p)
+			}
 			return f.body, f.err
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -112,9 +117,10 @@ func (c *Client) Get(ctx context.Context, endpoint string, query url.Values, ttl
 
 	f.body, f.err = c.fetch(ctx, endpoint, query, p)
 	var api *APIError
-	if f.err == nil || errors.As(f.err, &api) {
-		// API errors are answers too: cache them so a symbol without
-		// earnings does not cost a credit on every evaluation.
+	if f.err == nil || (errors.As(f.err, &api) && api.Code < http.StatusInternalServerError) {
+		// A 4xx is an answer too: cache it so a symbol without earnings
+		// does not cost a credit on every evaluation. A 5xx is an outage
+		// and must be asked again.
 		c.cache.put(&cacheEntry{key: key, body: f.body, err: f.err, expires: time.Now().Add(ttl)})
 	}
 	c.mu.Lock()
@@ -122,6 +128,10 @@ func (c *Client) Get(ctx context.Context, endpoint string, query url.Values, ttl
 	c.mu.Unlock()
 	close(f.done)
 	return f.body, f.err
+}
+
+func isCancellation(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 const maxAttempts = 4
@@ -153,6 +163,9 @@ func (c *Client) fetch(ctx context.Context, endpoint string, query url.Values, p
 		}
 		attempt++
 		c.failures.Add(1)
+		if attempt == maxAttempts {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
