@@ -6,7 +6,9 @@ One binary, one data file, no external services.
 
 - UI: `GET /`
 - API description for people and agents: `GET /openapi.json`
-- Engine state (feed, credits, latency): `GET /status`
+- Engine state (feed, credits, latency, memory): `GET /status`
+- Architecture, with a diagram: [docs/architecture.html](docs/architecture.html) ([diagram](docs/architecture.svg))
+- Load and stress test report: [docs/LOADTEST.md](docs/LOADTEST.md)
 
 ## Levels
 
@@ -16,7 +18,7 @@ One binary, one data file, no external services.
 | 2 | Stream | done | public stream evals on the real WebSocket: 9/9 |
 | 3 | Restart | done | public restart evals with `kill -9`: 3/3; ready 0.1 s after start with 6,000 rules |
 | 4 | Indicators on the stream | done | every indicator within 0.0004% of the API on 1,500 live candles (`TestMatchesAPI`); 294 alerts from 10 indicator rules match an independent reference exactly |
-| 5 | Stream at scale | done | 300 users, 6,000 rules, 500 symbols, 60,000 ticks: 38,000 ticks/s, all 10,185 alerts correct, tick-to-alert p99 about 3 ms, 70 MB RSS |
+| 5 | Stream at scale | done | 20,000 rules, 2,000 symbols, 2,000,000 ticks: 1.19 M ticks/s with disk sync on, all 155,857 alerts match a reference; a million alerts stored at 677,000/s; five `kill -9` during ingestion lose and repeat nothing ([load test](docs/LOADTEST.md)) |
 | 6 | Fundamentals | done | public evals 3/3, plus `statistics`, `earnings` and `income_statement` fields on the real API |
 | 7 | Thousands of instruments | done | credits are spent per symbol, not per rule: 1,200 rule-symbol pairs cost 123 credits; a 429 waits for the next minute |
 | 8 | News and earnings | done | `{"news": {}}` operand, one alert per press release; earnings through `field` |
@@ -43,6 +45,7 @@ docker run -p 8080:8080 -v "$PWD/data:/data" --env-file .env alertengine
 | `--addr` | `ADDR`, `PORT` | `:8080` | listen address |
 | `--data` | `DATA_DIR` | `data` | directory of the store file |
 | `--credits` | `TWELVEDATA_CREDITS_PER_MINUTE` | `600` | API credit budget per minute |
+| `--debug-addr` | `DEBUG_ADDR` | off | serve pprof on this address, for example `127.0.0.1:6060` |
 | | `TWELVEDATA_API_KEY` | | Twelve Data key |
 | | `EVAL_TOKEN` | | bearer token for `POST /eval/ticks`; without it the endpoint answers 401 |
 
@@ -53,7 +56,10 @@ go test -race ./...
 golangci-lint run ./...
 python3 evals/run_evals.py --url http://localhost:8080                       # the organisers' public evals
 python3 evals/selfcheck.py --url http://localhost:8080 --token "$EVAL_TOKEN"  # levels 4 and 5 against a reference
+./alertengine loadtest --url http://localhost:8787 --token "$EVAL_TOKEN"      # stress test; use a throwaway instance
 ```
+
+The load test creates tens of thousands of rules and kills the engine, so it must never be pointed at the public instance. [docs/LOADTEST.md](docs/LOADTEST.md) has the setup, the results and what they changed.
 
 `go run . fake-market` starts a stand-in for the Twelve Data REST and WebSocket APIs built from `evals/public_candles.json`, for working without spending credits (`TWELVEDATA_REST_URL`, `TWELVEDATA_WS_URL` point the engine at it).
 
@@ -174,7 +180,7 @@ Cost follows distinct data, not rules or users: 30 users with rules on the same 
 
 ```
 main.go                 cmd.Execute(), nothing else
-cmd/                    cobra commands: serve, fake-market
+cmd/                    cobra commands: serve, fake-market, loadtest
 app/condition/          rule language: parsing, operators, operands, binding
 app/indicator/          incremental indicators
 app/rule/               controller, service, repository
@@ -185,7 +191,9 @@ app/market/             Twelve Data REST client, limiter, cache, WebSocket feed
 app/storage/            log-structured store
 app/httpapi/            router, middleware, OpenAPI, UI
 internal/fakemarket/    stand-in Twelve Data for tests and evals
-evals/                  the organisers' public evals
+internal/loadtest/      stress scenarios and the reference they are checked against
+evals/                  the organisers' public evals, and a self-check for levels 4 and 5
+docs/                   architecture (diagram and explanation), load test report and raw results
 ```
 
 ## Assumptions
