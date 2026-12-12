@@ -61,7 +61,7 @@ func init() {
 	f.IntVar(&cfg.credits, "credits", envInt("TWELVEDATA_CREDITS_PER_MINUTE", 600), "API credits to spend per minute")
 	f.IntVar(&cfg.shards, "shards", envInt("SHARDS", runtime.GOMAXPROCS(0)), "stream shards")
 	f.BoolVar(&cfg.fsync, "fsync", envOr("FSYNC", "true") != "false", "fsync the state log on every alert commit")
-	f.IntVar(&cfg.alertsPerUser, "alerts-per-user", envInt("ALERTS_PER_USER", 100000), "alerts kept per user")
+	f.IntVar(&cfg.alertsPerUser, "alerts-per-user", envInt("ALERTS_PER_USER", 1000000), "alerts kept per user; the oldest are dropped beyond it")
 	f.IntVar(&cfg.cacheMegabytes, "cache-mb", envInt("CACHE_MB", 256), "API response cache size in megabytes")
 	f.StringVar(&cfg.debugAddr, "debug-addr", os.Getenv("DEBUG_ADDR"), "serve pprof on this address, for example 127.0.0.1:6060 (off when empty)")
 	root.AddCommand(serve)
