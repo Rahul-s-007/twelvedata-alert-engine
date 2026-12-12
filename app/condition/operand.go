@@ -98,11 +98,11 @@ func (c Const) Key() string { return "value:" + strconv.FormatFloat(c.V, 'g', -1
 func (Const) Scope() Scope { return ScopeAny }
 
 func parseConst(raw json.RawMessage, path string) (Operand, error) {
-	var v float64
-	if err := json.Unmarshal(raw, &v); err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+	var v *float64 // a pointer tells null from 0
+	if err := json.Unmarshal(raw, &v); err != nil || v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
 		return nil, errAt(path, "must be a finite number, for example 1.085")
 	}
-	return Const{V: v}, nil
+	return Const{V: *v}, nil
 }
 
 // Price is the latest tick price on the stream and the close of the latest

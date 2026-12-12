@@ -381,7 +381,7 @@ func decodeBatch(p []byte) ([]Op, error) {
 	ops := make([]Op, 0, min(n, 4096))
 	for range n {
 		kl, w := binary.Uvarint(p)
-		if w <= 0 || uint64(len(p)-w) < kl+1 {
+		if w <= 0 || kl >= uint64(len(p)-w) { // the key and its kind byte must fit
 			return nil, errCorrupt
 		}
 		p = p[w:]

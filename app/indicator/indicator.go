@@ -82,7 +82,7 @@ func (d *Definition) Resolve(given map[string]float64) (map[string]float64, erro
 		if p.Integer && v != float64(int64(v)) {
 			return nil, fmt.Errorf("%s must be a whole number, got %v", p.Name, v)
 		}
-		if v < p.Min || v > p.Max {
+		if !(v >= p.Min && v <= p.Max) { // also rejects NaN
 			return nil, fmt.Errorf("%s must be between %v and %v, got %v", p.Name, p.Min, p.Max, v)
 		}
 		out[p.Name] = v
