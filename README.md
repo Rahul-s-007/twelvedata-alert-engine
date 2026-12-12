@@ -59,20 +59,9 @@ Documentation:
 | `crash` | `kill -9` five times at random moments during ingestion | nothing lost, nothing repeated |
 | `live` | 1,000 symbols on the WebSocket feed at 50 ticks/s each | the live path: queues and tick-to-alert latency |
 
-**What it found, and what that changed.** The first full run passed every correctness check and was slow. The profile showed why: over 60 seconds of "full load" on a 10-core machine the engine used 10.9 seconds of CPU. It was waiting on the disk, not working.
+**What it showed.** In every run all 15 correctness checks pass: each alert total equals the reference (155,857, 207,672 and 1,002,500 in three of the scenarios), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion nothing was lost or repeated. The same tests now guard later changes: after the six fixes from the adversarial review, the public evals, the self-check and the tick scenarios of the load test were run again before the push.
 
-| Found | Fix | Effect |
-|---|---|---|
-| Three locks were held across a disk sync (tick endpoint, alert repository, rule service), so requests queued behind a 4 ms sync one at a time | No lock is held across a sync; requests that arrive together share one | rule creation 273 to 6,779 per second; batch ticks 138,000 to 1.2 million per second; single-tick requests 252 to 4,077 per second |
-| Every alert was in memory twice, once stored and once decoded | Alerts are kept once and served as the stored bytes | peak memory 2.4 GB to 1.6 GB; restart with 1.46 million alerts 9.6 s to 4.8 s; reads during writes p99 26 ms to 7.6 ms |
-| Every symbol allocated maps it rarely used | Allocated on first use | 141 MB less for 200,000 symbols |
-| A tick walked every rule on its symbol, so throughput fell as rules grew | Price rules indexed by level | 20,000 rules on one symbol: 1,186 to 6,676 ticks per second |
-| Alerts detected in the same millisecond could be listed in a different order after a restart | A total order: detection time, tick time, id | the same list before and after a restart |
-| Live tick-to-alert latency p50 44 ms, p99 82 ms | Follows from the lock fixes | p50 5 ms, p99 20 ms |
-
-**What it showed.** In every run, before and after the fixes, all 15 correctness checks pass: each alert total equals the reference (155,857, 207,672 and 1,002,500 in three of the scenarios), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion nothing was lost or repeated. The same tests now guard later changes: after the six fixes from the adversarial review, the public evals, the self-check and the tick scenarios of the load test were run again before the push.
-
-The scenarios that still bend the engine, and what to do about each, are listed at the end of the [report](docs/LOADTEST.md).
+The bottlenecks these runs exposed, the fixes with before and after figures, and the scenarios that still bend the engine are in the [report](docs/LOADTEST.md).
 
 ## Run
 
