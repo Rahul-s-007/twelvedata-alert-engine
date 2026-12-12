@@ -7,6 +7,7 @@ import (
 	"context"
 	"hash/fnv"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -28,9 +29,12 @@ type Service struct {
 	log     *slog.Logger
 	latency *metrics.Histogram
 
-	// feedMu serialises eval requests so that validating a request and
-	// applying it cannot interleave with another request.
+	// feedMu makes checking an eval request and queueing it one step.
+	// fed is the time of the last tick fed for each symbol; it starts
+	// from the restored symbol state, so the order check survives a
+	// restart.
 	feedMu sync.Mutex
+	fed    map[string]time.Time
 
 	mu   sync.Mutex
 	live map[string]int // live symbol -> number of stream rules on it
@@ -42,7 +46,7 @@ type Service struct {
 func NewService(store *storage.Store, alerts *alert.Service, shards int, log *slog.Logger) (*Service, error) {
 	s := &Service{
 		store: store, log: log, latency: &metrics.Histogram{},
-		live: make(map[string]int), warm: newWarmQueue(),
+		live: make(map[string]int), warm: newWarmQueue(), fed: make(map[string]time.Time),
 	}
 	for i := range shards {
 		s.shards = append(s.shards, &shard{
@@ -58,6 +62,9 @@ func NewService(store *storage.Store, alerts *alert.Service, shards int, log *sl
 			return nil
 		}
 		s.shardFor(name).symbols[name] = sym
+		if sym.seq > 0 {
+			s.fed[name] = sym.lastTime
+		}
 		return nil
 	})
 	return s, err
@@ -133,62 +140,55 @@ func (s *Service) Ingest(t market.Tick) {
 // checked against the rules and its alerts are stored. The batch is all or
 // nothing: if any tick is out of order, none is applied.
 func (s *Service) Feed(ctx context.Context, ticks []market.Tick) error {
-	s.feedMu.Lock()
-	defer s.feedMu.Unlock()
-
-	type indexed struct {
-		market.Tick
-		index int
+	done, err := s.queue(ticks)
+	if err != nil {
+		return err
 	}
-	groups := make(map[*shard][]indexed)
-	for i, t := range ticks {
-		sh := s.shardFor(t.Symbol)
-		groups[sh] = append(groups[sh], indexed{Tick: t, index: i})
-	}
-
-	// Phase 1: every shard checks its ticks against the last tick time of
-	// each symbol. Nothing is changed.
-	type rejection struct {
-		index int
-		err   error
-	}
-	rejections := make(chan *rejection, len(groups))
-	for sh, group := range groups {
-		sh.in <- event{control: func(*changeset) {
-			last := make(map[string]time.Time)
-			for _, t := range group {
-				prev, seen := last[t.Symbol]
-				if sym := sh.symbols[t.Symbol]; !seen && sym != nil && sym.seq > 0 {
-					prev, seen = sym.lastTime, true
-				}
-				if seen && t.Time.Before(prev) {
-					rejections <- &rejection{index: t.index, err: apierr.New(apierr.Invalid,
-						"ticks[%d]: %s timestamp %s is before the previous tick (%s); ticks for one symbol must be in timestamp order",
-						t.index, t.Symbol, httpx.FormatTime(t.Time), httpx.FormatTime(prev))}
-					return
-				}
-				last[t.Symbol] = t.Time
-			}
-			rejections <- nil
-		}}
-	}
-	var first *rejection
-	for range groups {
+	// Waiting happens outside the lock, so requests that arrive together
+	// share one commit and one fsync per shard.
+	for _, ch := range done {
 		select {
-		case r := <-rejections:
-			if r != nil && (first == nil || r.index < first.index) {
-				first = r
-			}
+		case <-ch:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	if first != nil {
-		return first.err
-	}
+	return nil
+}
 
-	// Phase 2: apply. Each shard runs the ticks through onTick, the same
-	// function live ticks go through, and commits before signalling done.
+// queue checks a batch and, if every tick is in order, queues it on the
+// shards. feedMu makes that one step, so a checked batch cannot be made
+// out of order by another request. The check reads only the service's own
+// record of the last tick fed per symbol and never waits for a shard,
+// which may be busy writing to disk.
+func (s *Service) queue(ticks []market.Tick) ([]chan struct{}, error) {
+	s.feedMu.Lock()
+	defer s.feedMu.Unlock()
+
+	last := make(map[string]time.Time) // this batch on top of s.fed
+	for i, t := range ticks {
+		prev, seen := last[t.Symbol]
+		if !seen {
+			prev, seen = s.fed[t.Symbol]
+		}
+		if seen && t.Time.Before(prev) {
+			return nil, apierr.New(apierr.Invalid,
+				"ticks[%d]: %s timestamp %s is before the previous tick (%s); ticks for one symbol must be in timestamp order",
+				i, t.Symbol, httpx.FormatTime(t.Time), httpx.FormatTime(prev))
+		}
+		last[t.Symbol] = t.Time
+	}
+	maps.Copy(s.fed, last)
+
+	// Each shard runs its ticks through onTick, the same function live
+	// ticks go through, and commits before signalling done. Requests
+	// queued while a shard is committing are applied and committed
+	// together.
+	groups := make(map[*shard][]market.Tick)
+	for _, t := range ticks {
+		sh := s.shardFor(t.Symbol)
+		groups[sh] = append(groups[sh], t)
+	}
 	done := make([]chan struct{}, 0, len(groups))
 	for sh, group := range groups {
 		ch := make(chan struct{})
@@ -196,14 +196,11 @@ func (s *Service) Feed(ctx context.Context, ticks []market.Tick) error {
 		sh.in <- event{done: ch, control: func(cs *changeset) {
 			cs.durable = true
 			for _, t := range group {
-				sh.onTick(t.Tick, cs)
+				sh.onTick(t, cs)
 			}
 		}}
 	}
-	for _, ch := range done {
-		<-ch
-	}
-	return nil
+	return done, nil
 }
 
 // ApplyHistory installs candles loaded from /time_series for a live

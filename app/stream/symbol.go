@@ -99,7 +99,8 @@ func newSymbol(name string) *symbolState {
 func (s *symbolState) ensureSeries(interval string) *series {
 	sr := s.series[interval]
 	if sr == nil {
-		sr = &series{interval: interval, seconds: condition.StreamIntervals[interval], slots: make(map[string]*slot)}
+		// slots is made on first use: most symbols never carry an indicator.
+		sr = &series{interval: interval, seconds: condition.StreamIntervals[interval]}
 		s.series[interval] = sr
 	}
 	return sr
@@ -122,6 +123,9 @@ func (s *symbolState) acquireSlot(op *condition.Indicator) (sl *slot, created bo
 		// A live symbol's local history is whatever ticks happened to
 		// arrive; hold the slot back until real history is loaded.
 		sl.warming = !s.eval
+		if sr.slots == nil {
+			sr.slots = make(map[string]*slot)
+		}
 		sr.slots[op.Key()] = sl
 		created = true
 	}
@@ -310,7 +314,6 @@ func restoreSymbol(name string, data []byte) (*symbolState, error) {
 	}
 	s := newSymbol(name)
 	s.seq, s.lastTime, s.price = rec.Seq, rec.LastTime, rec.Price
-	s.saved = make(map[string]*slotRecord)
 	for interval, sRec := range rec.Series {
 		if _, ok := condition.StreamIntervals[interval]; !ok {
 			continue
@@ -319,6 +322,9 @@ func restoreSymbol(name string, data []byte) (*symbolState, error) {
 		sr.open, sr.bucket, sr.close = sRec.Open, sRec.Bucket, sRec.Close
 		sr.times, sr.closes = sRec.Times, sRec.Closes
 		for key, slRec := range sRec.Slots {
+			if s.saved == nil {
+				s.saved = make(map[string]*slotRecord)
+			}
 			s.saved[interval+"\x00"+key] = slRec
 		}
 	}
