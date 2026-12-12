@@ -1,0 +1,194 @@
+# Alert Engine
+
+A market alert engine on [Twelve Data](https://twelvedata.com), written in Go for the Twelve Data hackathon (backend track). Users create rules; the engine watches prices, indicators, fundamentals and news, and stores an alert at the moment a rule's condition becomes true.
+
+One binary, one data file, no external services.
+
+- UI: `GET /`
+- API description for people and agents: `GET /openapi.json`
+- Engine state (feed, credits, latency): `GET /status`
+
+## Levels
+
+| # | Level | State | How it was checked |
+|---|-------|-------|--------------------|
+| 1 | Daily data | done | public evals against the real API: validation 8/8, CRUD 5/5, daily 13/13 |
+| 2 | Stream | done | public stream evals on the real WebSocket: 9/9 |
+| 3 | Restart | done | public restart evals with `kill -9`: 3/3; ready 0.1 s after start with 6,000 rules |
+| 4 | Indicators on the stream | done | every indicator within 0.0004% of the API on 1,500 live candles (`TestMatchesAPI`); 294 alerts from 10 indicator rules match an independent reference exactly |
+| 5 | Stream at scale | done | 300 users, 6,000 rules, 500 symbols, 60,000 ticks: 38,000 ticks/s, all 10,185 alerts correct, tick-to-alert p99 about 3 ms, 70 MB RSS |
+| 6 | Fundamentals | done | public evals 3/3, plus `statistics`, `earnings` and `income_statement` fields on the real API |
+| 7 | Thousands of instruments | done | credits are spent per symbol, not per rule: 1,200 rule-symbol pairs cost 123 credits; a 429 waits for the next minute |
+| 8 | News and earnings | done | `{"news": {}}` operand, one alert per press release; earnings through `field` |
+| 9 | UI | done | rule builder with templates, live alerts, inline backtests |
+
+## Run
+
+```bash
+cp .env.example .env        # put TWELVEDATA_API_KEY and EVAL_TOKEN in it
+go run . serve              # http://localhost:8080
+```
+
+Or with Docker:
+
+```bash
+docker build -t alertengine .
+docker run -p 8080:8080 -v "$PWD/data:/data" --env-file .env alertengine
+```
+
+| Flag | Environment | Default | Meaning |
+|------|-------------|---------|---------|
+| `--addr` | `ADDR`, `PORT` | `:8080` | listen address |
+| `--data` | `DATA_DIR` | `data` | directory of the store file |
+| `--credits` | `TWELVEDATA_CREDITS_PER_MINUTE` | `600` | API credit budget per minute |
+| | `TWELVEDATA_API_KEY` | | Twelve Data key |
+| | `EVAL_TOKEN` | | bearer token for `POST /eval/ticks`; without it the endpoint answers 401 |
+
+Checks:
+
+```bash
+go test -race ./...
+golangci-lint run ./...
+python3 evals/run_evals.py --url http://localhost:8080
+```
+
+`go run . fake-market` starts a stand-in for the Twelve Data REST and WebSocket APIs built from `evals/public_candles.json`, for working without spending credits (`TWELVEDATA_REST_URL`, `TWELVEDATA_WS_URL` point the engine at it).
+
+## API
+
+| Method | Path | |
+|--------|------|-|
+| `POST` | `/users/{user_id}/rules` | create a rule, `201` with the rule |
+| `GET` | `/users/{user_id}/rules` | `{"rules": [...]}` |
+| `DELETE` | `/users/{user_id}/rules/{rule_id}` | delete |
+| `GET` | `/users/{user_id}/alerts?since=` | `{"alerts": [...]}`, oldest first |
+| `GET` | `/users/{user_id}/rules/{rule_id}/backtest?days=30` | days on which the rule would have fired |
+| `POST` | `/eval/ticks` | feed ticks (bearer token) |
+
+Errors are `{"error": "..."}`. A 400 names the JSON path and what to write instead:
+
+```
+condition.all[1].left.indicator.interval: unsupported interval "13min"; stream rules use 1min, 5min, 15min, 30min, 1h and daily rules use 1day
+```
+
+### Rules
+
+```json
+{"name": "BTC oversold", "symbols": ["BTC/USD"],
+ "condition": {"all": [
+   {"left": {"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}, "op": "lt", "right": {"value": 30}},
+   {"left": {"price": {}}, "op": "lt", "right": {"indicator": {"name": "sma", "interval": "5min", "time_period": 20}}}]}}
+```
+
+Operands: `value`, `price`, `indicator`, `field`, `news`. Operators: `gt`, `gte`, `lt`, `lte`, `crosses_above`, `crosses_below`. `all` and `any` nest to 32 levels.
+
+The operands decide what kind of rule it is:
+
+- **Stream rule**: price and indicators on `1min`, `5min`, `15min`, `30min` or `1h`. Checked on every tick. Indicators use closed candles, price is the tick. The engine computes `sma`, `ema`, `rsi`, `roc`, `bbands` and `macd` itself.
+- **Daily rule**: indicators on `1day` (any Twelve Data indicator and parameter), `field` and `news`. Checked when a daily candle closes. Price is the close of the latest closed daily candle.
+- A rule on price and constants only is a stream rule and can also be backtested. Mixing an intraday indicator with a daily operand is a 400, because the two are never evaluated at the same moment.
+
+`macd` and `bbands` have several outputs; `"output": "macd_signal"` (or `upper_band`, ...) picks one. The default is the first: `macd`, `middle_band`.
+
+A `field` is an endpoint name followed by a path in its response: `earnings.earnings.0.surprise_prc`, `statistics.valuations_metrics.trailing_pe`. A path that does not exist for a symbol makes the comparison false.
+
+`{"left": {"news": {}}, "op": "gt", "right": {"value": 0}}` fires once for every press release published after the rule was created (`{"news": {"lookback_hours": 24}}` also takes the last day's). It is an ordinary operand, so `all` can combine it with a fundamentals filter. The alert's `values` carry the item's id and title.
+
+### When a rule fires
+
+For each symbol of a rule the engine keeps one bit: is the condition true right now. An alert is stored when the bit goes from false to true. While the condition stays true nothing more is stored; once it has been false, it can fire again.
+
+- A new rule fires on its first evaluation if the condition is already true.
+- `crosses_above` needs a previous tick or candle. With none, it is false.
+- A comparison with a missing value (indicator still warming up, field absent) is false.
+- A stream indicator on a live symbol is not evaluated until its history has been loaded from `/time_series`, so it never fires on half-warm values.
+
+## How it works
+
+```
+WebSocket feed ─┐                       ┌─ shard 0 ─ symbols A, D, ... ─┐
+                ├─ hash(symbol) % N ───►├─ shard 1 ─ symbols B, E, ... ─┼─► one batch per commit ─► store
+POST /eval/ticks┘                       └─ shard N ─ ...               ─┘      (alerts + state)
+```
+
+### How rules are found for a tick
+
+There is no search. Each symbol has a state object owned by one shard goroutine (`app/stream`). When a rule is created it is *bound* to the state of each of its symbols: the condition tree is compiled against that symbol's price sample and indicator slots. A tick is routed by a hash of its symbol to the shard, the symbol's state is one map lookup, and the tick walks the bindings on that state. Rules of other symbols are never touched, so the cost of a tick depends on the number of rules on its symbol, not on the number of rules in the engine.
+
+Bindings on one symbol share work. Ten rules using `rsi(14, 5min)` read one indicator slot, which is updated once when a 5-minute candle closes.
+
+A shard is single-writer, so there are no locks on the hot path. Ticks that queue up while a shard is busy are handled as one batch and committed with one write.
+
+`POST /eval/ticks` puts its ticks through the same `onTick` function on the same shards; the only difference is that the request waits for the commit before answering.
+
+### How duplicate alerts are prevented
+
+Three layers:
+
+1. **Edge trigger.** The per-rule, per-symbol bit described above. An alert is produced only on false to true.
+2. **Atomic commit.** A batch's alerts, the trigger bits it changed and the symbol state (last tick, open candle, indicator state) go to the store as one checksummed record. After a crash either all of it is there or none of it. There is no moment where an alert is stored but the engine has forgotten that the rule already fired.
+3. **Deterministic alert ids.** An alert's id is a hash of rule, symbol and cause (tick sequence and time, the candle's date, or the news item's id). Storing the same event twice is a no-op.
+
+### Restart
+
+The store (`app/storage`) is an append-only log of batches, each with a CRC-32C, replayed at start. A torn tail from `kill -9` is cut off. The log compacts itself when it is mostly garbage. Rules, alerts, trigger bits and symbol state are all in it, so after a restart crossings still see the tick from before the restart and indicators continue from their saved state. Live symbols are also re-warmed from `/time_series` after the feed reconnects, since ticks were missed while the process was down.
+
+### Indicators on the stream
+
+Candles are built from ticks per symbol and interval; a candle closes when the first tick of the next interval arrives. Indicators (`app/indicator`) are incremental: each closed candle is one `Push`, no history is re-read. For live symbols 1,500 candles of history are loaded from `/time_series` so that values match the API (EMA-based indicators depend on where the series starts). The API publishes candles a minute or two late, so locally closed candles that are newer than the API's newest are kept when history is applied.
+
+### How credits are spent
+
+Every call to Twelve Data goes through one client (`app/market`) with:
+
+- a **limiter** on the wall-clock minute, the same window the API uses, set a little under the plan's limit. A fifth of the budget is kept for interactive requests (backtests), so a background refresh cannot starve a user.
+- **429 handling**: the minute is marked as used up and the call waits for the next minute. It is not retried right away and does not count as a failed attempt.
+- a **cache with single-flight**: identical requests share one upstream call and its result.
+
+What is fetched:
+
+| Data | When | Cost |
+|------|------|------|
+| Stream prices | WebSocket, one connection | none |
+| Stream indicator warm-up | once per symbol and interval, and after a reconnect | 1 |
+| Daily candles | per symbol when a daily candle closes | 1 |
+| Daily indicators | per symbol and distinct indicator when a daily candle closes | 1 each |
+| Fundamentals | per symbol and endpoint, at most every 12 hours | 1 each |
+| News | per symbol with a news rule, every 5 minutes | 1 |
+
+Cost follows distinct data, not rules or users: 30 users with rules on the same 40 symbols cost the same as one user. After a daily candle is judged, the symbol sleeps until the next close of its exchange (UTC midnight for crypto and forex), so a quiet day costs nothing. If the expected candle is not there yet (API lag, holiday) the engine looks again after 15 minutes, backing off to 2 hours.
+
+## Extending
+
+| To add | Change |
+|--------|--------|
+| an operator | one entry in the registry in `app/condition/operator.go` |
+| an operand | a type and a parser in `app/condition/operand.go`, registered in `operandParsers`; the service that can supply its value resolves it |
+| a stream indicator | a `Definition` in `app/indicator/definitions.go` |
+| a data source | a method on `app/market.Client`; limiter, cache and retries come with it |
+
+## Layout
+
+```
+main.go                 cmd.Execute(), nothing else
+cmd/                    cobra commands: serve, fake-market
+app/condition/          rule language: parsing, operators, operands, binding
+app/indicator/          incremental indicators
+app/rule/               controller, service, repository
+app/alert/              controller, service, repository
+app/stream/             controller (/eval/ticks), service (shards), worker (feed, warm-up)
+app/daily/              controller (backtest), service, worker (scheduler, news)
+app/market/             Twelve Data REST client, limiter, cache, WebSocket feed
+app/storage/            log-structured store
+app/httpapi/            router, middleware, OpenAPI, UI
+internal/fakemarket/    stand-in Twelve Data for tests and evals
+evals/                  the organisers' public evals
+```
+
+## Assumptions
+
+- The live feed stamps ticks with the start of their minute. `triggered_at` is the tick's own timestamp, as the task asks, so on the live feed it can be up to a minute before `detected_at`. `/status` reports the engine's own tick-to-alert latency.
+- A daily candle is closed at the next UTC midnight for crypto and forex and at 18:00 exchange time for exchanges. The candle of a day still in progress is never used.
+- A backtest starts with the state the rule would have had on the day before the window.
+- In a backtest a `field` has today's value on every day, as the task says.
+- Alerts are kept per user up to 100,000; the oldest are dropped beyond that.
