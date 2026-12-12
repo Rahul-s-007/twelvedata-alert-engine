@@ -56,24 +56,36 @@ func (r *Repository) index(rule *Rule) {
 	rules[rule.ID] = rule
 }
 
-// Save makes the rule durable, then visible.
-func (r *Repository) Save(rule *Rule) error {
+// Persist writes the rule to disk. It is not visible until Add.
+func (r *Repository) Persist(rule *Rule) error {
 	value, err := json.Marshal(rule)
 	if err != nil {
 		return fmt.Errorf("rule: encode: %w", err)
 	}
-	if err := r.store.Apply(storage.Put(keyPrefix+rule.ID, value)); err != nil {
-		return err
-	}
+	return r.store.Apply(storage.Put(keyPrefix+rule.ID, value))
+}
+
+// Add makes a persisted rule visible.
+func (r *Repository) Add(rule *Rule) {
 	r.mu.Lock()
 	r.index(rule)
 	r.mu.Unlock()
+}
+
+// Save makes the rule durable, then visible.
+func (r *Repository) Save(rule *Rule) error {
+	if err := r.Persist(rule); err != nil {
+		return err
+	}
+	r.Add(rule)
 	return nil
 }
 
-// Delete removes the user's rule and returns it, or nil if there is none.
-func (r *Repository) Delete(userID, ruleID string) (*Rule, error) {
+// Remove hides the user's rule and returns it, or nil if there is none.
+// The rule is still on disk until Forget.
+func (r *Repository) Remove(userID, ruleID string) *Rule {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	rule := r.byUser[userID][ruleID]
 	if rule != nil {
 		delete(r.byUser[userID], ruleID)
@@ -81,11 +93,21 @@ func (r *Repository) Delete(userID, ruleID string) (*Rule, error) {
 			delete(r.byUser, userID)
 		}
 	}
-	r.mu.Unlock()
+	return rule
+}
+
+// Forget deletes a removed rule from disk.
+func (r *Repository) Forget(ruleID string) error {
+	return r.store.Apply(storage.Delete(keyPrefix + ruleID))
+}
+
+// Delete removes the user's rule and returns it, or nil if there is none.
+func (r *Repository) Delete(userID, ruleID string) (*Rule, error) {
+	rule := r.Remove(userID, ruleID)
 	if rule == nil {
 		return nil, nil
 	}
-	return rule, r.store.Apply(storage.Delete(keyPrefix + ruleID))
+	return rule, r.Forget(ruleID)
 }
 
 // Get returns the user's rule, or nil.

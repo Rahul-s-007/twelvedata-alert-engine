@@ -28,7 +28,9 @@ type Service struct {
 	repo *Repository
 	log  *slog.Logger
 
-	// notifyMu keeps observer calls in commit order.
+	// notifyMu makes "visible to the API" and "known to the engines" one
+	// step, so a delete can never overtake the create it follows. It is
+	// never held while the disk syncs: concurrent requests share an fsync.
 	notifyMu  sync.Mutex
 	observers []Observer
 }
@@ -100,11 +102,12 @@ func (s *Service) Create(userID string, body []byte) (*Rule, error) {
 	}
 	rule.ID = newID()
 
-	s.notifyMu.Lock()
-	defer s.notifyMu.Unlock()
-	if err := s.repo.Save(rule); err != nil {
+	if err := s.repo.Persist(rule); err != nil {
 		return nil, err
 	}
+	s.notifyMu.Lock()
+	defer s.notifyMu.Unlock()
+	s.repo.Add(rule)
 	for _, o := range s.observers {
 		o.RuleAdded(rule)
 	}
@@ -114,18 +117,17 @@ func (s *Service) Create(userID string, body []byte) (*Rule, error) {
 // Delete removes the user's rule.
 func (s *Service) Delete(userID, ruleID string) error {
 	s.notifyMu.Lock()
-	defer s.notifyMu.Unlock()
-	rule, err := s.repo.Delete(userID, ruleID)
-	if err != nil {
-		return err
+	rule := s.repo.Remove(userID, ruleID)
+	if rule != nil {
+		for _, o := range s.observers {
+			o.RuleRemoved(rule)
+		}
 	}
+	s.notifyMu.Unlock()
 	if rule == nil {
 		return apierr.New(apierr.NotFound, "rule %q not found for user %q", ruleID, userID)
 	}
-	for _, o := range s.observers {
-		o.RuleRemoved(rule)
-	}
-	return nil
+	return s.repo.Forget(ruleID)
 }
 
 // Get returns the user's rule.
