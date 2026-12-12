@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +19,10 @@ const (
 	historyTTL     = 20 * time.Second
 	retryTransient = 15 * time.Second
 	retryNoData    = 5 * time.Minute
+	// followUpAfter is when a series is loaded a second time. The API
+	// publishes a candle a minute or two after it closes, so the first
+	// load can miss the newest candle; by then it is there.
+	followUpAfter = 3 * time.Minute
 )
 
 // Worker runs the engine's background jobs: the WebSocket feed and the
@@ -29,11 +34,14 @@ type Worker struct {
 	log     *slog.Logger
 
 	connects atomic.Uint64
+
+	mu       sync.Mutex
+	followed map[warmKey]bool
 }
 
 // NewWorker wires the feed to the engine.
 func NewWorker(service *Service, client *market.Client, feedURL, apiKey string, log *slog.Logger) *Worker {
-	w := &Worker{service: service, client: client, log: log}
+	w := &Worker{service: service, client: client, log: log, followed: make(map[warmKey]bool)}
 	w.feed = market.NewFeed(market.FeedConfig{
 		URL: feedURL, APIKey: apiKey, Logger: log,
 		Desired: service.LiveSymbols,
@@ -97,5 +105,26 @@ func (w *Worker) loadHistory(ctx context.Context) {
 			continue
 		}
 		w.service.ApplyHistory(key.symbol, key.interval, series.Candles, fetchedAt)
+		w.followUp(key)
 	}
+}
+
+// followUp reloads a series once, a few minutes after its first load.
+func (w *Worker) followUp(key warmKey) {
+	w.mu.Lock()
+	first := !w.followed[key]
+	w.followed[key] = true
+	w.mu.Unlock()
+	if !first {
+		return
+	}
+	time.AfterFunc(followUpAfter, func() {
+		if w.service.isLive(key.symbol) {
+			w.service.warm.request(key.symbol, key.interval)
+			return
+		}
+		w.mu.Lock()
+		delete(w.followed, key)
+		w.mu.Unlock()
+	})
 }

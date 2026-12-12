@@ -203,25 +203,30 @@ func (sr *series) closeCandle() {
 
 // warm replaces the series' history with candles from /time_series and
 // recomputes its indicators over them. fetchedAt decides which API candles
-// were closed when they were read; candles this engine closed since then
+// were closed when they were read; newer candles this engine closed itself
 // are kept on top.
 func (sr *series) warm(history []market.Candle, fetchedAt time.Time) {
 	cutoff := fetchedAt.Unix() - fetchedAt.Unix()%sr.seconds
 	closes := make([]float64, 0, len(history)+8)
 	times := make([]int64, 0, len(history)+8)
+	newestAPI := int64(-1)
 	for _, c := range history {
 		ts := c.Time.Unix()
 		switch {
 		case ts < cutoff:
 			times, closes = append(times, ts), append(closes, c.Close)
+			newestAPI = ts
 		case ts == cutoff && (!sr.open || sr.bucket < ts):
 			// The API's open candle is ahead of anything built here (no
 			// tick has arrived in this interval yet): continue from it.
 			sr.open, sr.bucket, sr.close = true, ts, c.Close
 		}
 	}
+	// The API publishes candles a little late, so candles closed here can
+	// be newer than its newest: keep those. Where both have a candle the
+	// API's wins, since it saw every trade.
 	for i, ts := range sr.times {
-		if ts >= cutoff {
+		if ts > newestAPI {
 			times, closes = append(times, ts), append(closes, sr.closes[i])
 		}
 	}
