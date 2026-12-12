@@ -25,6 +25,10 @@ type Rule struct {
 	// Tree and Profile are the parsed condition, rebuilt on load.
 	Tree    *condition.Node   `json:"-"`
 	Profile condition.Profile `json:"-"`
+	// Restored is true for a rule loaded from the store at start, false
+	// for one created in this process. An engine uses it to tell a rule's
+	// very first evaluation from one that resumes after a restart.
+	Restored bool `json:"-"`
 }
 
 // Observer is told about rule changes. Calls arrive in the order the

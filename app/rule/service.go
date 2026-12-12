@@ -54,6 +54,7 @@ func (s *Service) Load() error {
 	defer s.notifyMu.Unlock()
 	rules := s.repo.All()
 	for _, r := range rules {
+		r.Restored = true
 		for _, o := range s.observers {
 			o.RuleAdded(r)
 		}

@@ -80,6 +80,10 @@ type binding struct {
 	// active is true from the tick the rule fired until the condition is
 	// next false. It is what makes one crossing one alert.
 	active bool
+	// started is false until the rule has been evaluated once. A crossing
+	// needs a previous step, and the symbol's ticks from before the rule
+	// existed are not steps the rule saw.
+	started bool
 }
 
 func newSymbol(name string) *symbolState {

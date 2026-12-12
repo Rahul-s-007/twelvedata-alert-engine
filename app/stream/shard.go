@@ -131,7 +131,12 @@ func (sh *shard) onTick(t market.Tick, cs *changeset) {
 		if b.pending() {
 			continue
 		}
-		holds := b.bound.Eval()
+		var holds bool
+		if b.started {
+			holds = b.bound.Eval()
+		} else {
+			holds, b.started = b.bound.EvalFirst(), true
+		}
 		if holds == b.active {
 			continue
 		}
@@ -211,7 +216,7 @@ func (sh *shard) attach(r *rule.Rule, symbol string, warm func(symbol, interval 
 			return
 		}
 	}
-	b := &binding{rule: r}
+	b := &binding{rule: r, started: r.Restored}
 	missing := &condition.Sample{}
 	b.bound = condition.Bind(r.Tree, func(o condition.Operand) *condition.Sample {
 		switch o := o.(type) {

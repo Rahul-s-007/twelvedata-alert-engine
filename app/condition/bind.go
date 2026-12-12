@@ -55,22 +55,31 @@ func (b *Bound) bind(n *Node, resolve func(Operand) *Sample) boundNode {
 }
 
 // Eval reports whether the condition holds for the current samples.
-func (b *Bound) Eval() bool { return b.root.eval() }
+func (b *Bound) Eval() bool { return b.root.eval(false) }
 
-func (n *boundNode) eval() bool {
+// EvalFirst is Eval for a rule's first step. Samples can be shared with
+// rules that have been running for a while and so carry a previous value,
+// but the new rule has not seen a previous step: for it, nothing can have
+// crossed yet.
+func (b *Bound) EvalFirst() bool { return b.root.eval(true) }
+
+func (n *boundNode) eval(first bool) bool {
 	switch {
 	case n.leaf != nil:
+		if first {
+			return n.leaf.cmp.fn(&Sample{Cur: n.leaf.left.Cur}, &Sample{Cur: n.leaf.right.Cur})
+		}
 		return n.leaf.cmp.fn(n.leaf.left, n.leaf.right)
 	case n.all != nil:
 		for i := range n.all {
-			if !n.all[i].eval() {
+			if !n.all[i].eval(first) {
 				return false
 			}
 		}
 		return true
 	}
 	for i := range n.any {
-		if n.any[i].eval() {
+		if n.any[i].eval(first) {
 			return true
 		}
 	}

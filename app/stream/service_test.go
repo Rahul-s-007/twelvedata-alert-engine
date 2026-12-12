@@ -349,3 +349,19 @@ func TestManyRulesAndSymbols(t *testing.T) {
 		t.Errorf("bindings: %d, want %d", st.Bindings, symbols*users)
 	}
 }
+
+func TestNewRuleDoesNotCrossOnItsFirstTick(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.rule("other", "EVAL:A", priceAbove10)
+	e.feed(at("EVAL:A", 0, 9)) // the symbol has a tick before the rule exists
+
+	e.rule("u1", "EVAL:A", crossesAbove10)
+	e.feed(at("EVAL:A", 1, 11))
+	if got := e.fired("u1"); len(got) != 0 {
+		t.Fatalf("fired at %v on the rule's first tick; it has no previous tick of its own", got)
+	}
+	e.feed(at("EVAL:A", 2, 9), at("EVAL:A", 3, 11))
+	if got := e.fired("u1"); !equal(got, []int{3}) {
+		t.Fatalf("fired at %v, want [3]", got)
+	}
+}

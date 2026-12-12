@@ -148,3 +148,28 @@ func TestBoundValues(t *testing.T) {
 		t.Errorf("Values() after an update = %v, want %v", got, want)
 	}
 }
+
+func TestBoundEvalFirstIgnoresPreviousValues(t *testing.T) {
+	t.Parallel()
+	crossing, err := condition.Parse([]byte(`{"any": [
+		{"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}},
+		{"left": {"price": {}}, "op": "gt", "right": {"value": 200}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sample already carries a previous value below the level, as it
+	// would when another rule has been watching the symbol.
+	price := &condition.Sample{Prev: condition.Value{V: 90, OK: true}, Cur: condition.Value{V: 110, OK: true}}
+	bound := condition.Bind(crossing, func(condition.Operand) *condition.Sample { return price })
+
+	if !bound.Eval() {
+		t.Error("Eval = false, want true: 90 -> 110 crosses 100")
+	}
+	if bound.EvalFirst() {
+		t.Error("EvalFirst = true, want false: on a rule's first step nothing has crossed yet")
+	}
+	price.Cur.V = 250
+	if !bound.EvalFirst() {
+		t.Error("EvalFirst = false, want true: comparisons of current values still apply")
+	}
+}
