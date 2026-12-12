@@ -62,6 +62,10 @@ func (ctl *Controller) ticks(c *gin.Context) {
 			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].symbol: missing", i))
 			return
 		}
+		if !isEval(t.Symbol) {
+			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].symbol: %q is not an eval symbol; this endpoint takes symbols starting with EVAL: only, live symbols get their ticks from the WebSocket feed", i, t.Symbol))
+			return
+		}
 		if t.Price == nil {
 			httpx.Fail(c, apierr.New(apierr.Invalid, "ticks[%d].price: missing; must be a number", i))
 			return

@@ -41,6 +41,8 @@ func TestEvalTicksEndpoint(t *testing.T) {
 		{"price null", `{"ticks": [{"symbol": "EVAL:A", "price": null, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
 		{"price not a number", `{"ticks": [{"symbol": "EVAL:A", "price": "high", "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
 		{"timestamp unreadable", `{"ticks": [{"symbol": "EVAL:A", "price": 1, "timestamp": "noon"}]}`, http.StatusBadRequest},
+		{"live symbol", `{"ticks": [{"symbol": "EUR/USD", "price": 1, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
+		{"live symbol after eval ones", `{"ticks": [{"symbol": "EVAL:A", "price": 1, "timestamp": "2026-12-12T15:00:00Z"}, {"symbol": "BTC/USD", "price": 1, "timestamp": "2026-12-12T15:00:00Z"}]}`, http.StatusBadRequest},
 		{"empty batch", `{"ticks": []}`, http.StatusOK},
 	}
 	for _, tt := range tests {

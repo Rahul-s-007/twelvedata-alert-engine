@@ -124,7 +124,7 @@
         "tags": ["eval"],
         "operationId": "feedTicks",
         "summary": "Feed ticks into the engine",
-        "description": "Ticks go through the same path as WebSocket ticks: candles, indicators, rule checks, alerts. The response is sent after every tick has been checked and its alerts are stored. A request is all or nothing: on 400 no tick is applied. Ticks for one symbol must be in timestamp order. Symbols starting with EVAL: never subscribe to the WebSocket and have no warm-up; their time is driven by tick timestamps.",
+        "description": "Public, no token. Takes symbols starting with EVAL: only; any other symbol is a 400. Ticks go through the same path as WebSocket ticks: candles, indicators, rule checks, alerts. The response is sent after every tick has been checked and its alerts are stored. A request is all or nothing: on 400 no tick is applied. Ticks for one symbol must be in timestamp order. Symbols starting with EVAL: never subscribe to the WebSocket and have no warm-up; their time is driven by tick timestamps.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"type": "object", "required": ["ticks"], "properties": {"ticks": {"type": "array", "items": {"$ref": "#/components/schemas/Tick"}}}}}}
