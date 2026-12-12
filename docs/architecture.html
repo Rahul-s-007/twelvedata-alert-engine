@@ -71,7 +71,7 @@
 <p>One Go process. Two ways in for prices (the Twelve Data WebSocket and <code>POST /eval/ticks</code>), one way in for rules (the HTTP API), and one file on disk that holds everything worth keeping.</p>
 <figure>
   <img src="architecture.svg" alt="Architecture diagram: clients and Twelve Data on the left; the HTTP API, price feed and API client; the rule service, the sharded stream engine and the daily engine in the middle; alerts, the store and the log file on the right.">
-  <figcaption>The diagram on its own: <a href="architecture.svg">architecture.svg</a>.</figcaption>
+  <figcaption>The diagram on its own: <a href="architecture.svg">architecture.svg</a>. Why it is built this way: <a href="DESIGN.md">DESIGN.md</a>.</figcaption>
 </figure>
 
 <h2 id="tick">Life of a tick</h2>
