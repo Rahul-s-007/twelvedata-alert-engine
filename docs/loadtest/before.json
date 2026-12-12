@@ -1,0 +1,420 @@
+{
+  "results": [
+    {
+      "scenario": "rules",
+      "about": "rule creation storm: many users creating rules at once",
+      "params": {
+        "connections": 64,
+        "rules": 20000,
+        "symbols": 2000,
+        "users": 1000
+      },
+      "seconds": 73.3305235,
+      "ops": 20000,
+      "unit": "rules",
+      "per_second": 272.73772292106986,
+      "request_latency_ms": {
+        "count": 20000,
+        "p50": 232.846,
+        "p95": 268.481,
+        "p99": 297.075,
+        "max": 486.748
+      },
+      "engine": {
+        "rss_before_mb": 17.265625,
+        "rss_after_mb": 75.125,
+        "store_log_mb": 5.115910530090332,
+        "store_live_mb": 4.867955207824707,
+        "store_keys": 20000,
+        "ticks": 0,
+        "alerts_fired": 0,
+        "rule_bindings": 20000
+      }
+    },
+    {
+      "scenario": "ingest",
+      "about": "tick flood: large batches from parallel senders over thousands of rules",
+      "params": {
+        "rules": 20000,
+        "senders": 8,
+        "symbols": 2000,
+        "ticks_per_request": 5000
+      },
+      "seconds": 14.527988084,
+      "ops": 2000000,
+      "unit": "ticks",
+      "per_second": 137665.31115224722,
+      "request_latency_ms": {
+        "count": 400,
+        "p50": 290.937,
+        "p95": 316.038,
+        "p99": 325.041,
+        "max": 329.043
+      },
+      "extra": {
+        "alerts_per_second": 10728
+      },
+      "engine": {
+        "rss_before_mb": 75.125,
+        "rss_after_mb": 364.875,
+        "store_log_mb": 93.96677589416504,
+        "store_live_mb": 46.97983455657959,
+        "store_keys": 182883,
+        "ticks": 2000000,
+        "alerts_fired": 155857,
+        "rule_bindings": 20000
+      },
+      "checks": [
+        {
+          "name": "alert total",
+          "ok": true,
+          "detail": "reference 155,857, engine fired 155,857"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "25 of 25 sampled users exact, ids distinct"
+        }
+      ]
+    },
+    {
+      "scenario": "single",
+      "about": "one tick per request from many connections: the cost of a commit",
+      "params": {
+        "connections": 64,
+        "rules": 64,
+        "senders": 64,
+        "symbols": 64,
+        "ticks_per_request": 1
+      },
+      "seconds": 79.184957625,
+      "ops": 19968,
+      "unit": "ticks",
+      "per_second": 252.1691063416794,
+      "request_latency_ms": {
+        "count": 19968,
+        "p50": 244.914,
+        "p95": 314.806,
+        "p99": 331.624,
+        "max": 346.773
+      },
+      "extra": {
+        "alerts_per_second": 4
+      },
+      "engine": {
+        "rss_before_mb": 364.875,
+        "rss_after_mb": 355.703125,
+        "store_log_mb": 100.39006233215332,
+        "store_live_mb": 47.10591697692871,
+        "store_keys": 183377,
+        "ticks": 19968,
+        "alerts_fired": 348,
+        "rule_bindings": 20064
+      },
+      "checks": [
+        {
+          "name": "alert total",
+          "ok": true,
+          "detail": "reference 348, engine fired 348"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "8 of 8 sampled users exact, ids distinct"
+        }
+      ]
+    },
+    {
+      "scenario": "hot",
+      "about": "hot symbol: tens of thousands of rules on one symbol",
+      "params": {
+        "rules": 20000,
+        "senders": 1,
+        "symbols": 1,
+        "ticks_per_request": 500
+      },
+      "seconds": 4.217074166,
+      "ops": 5000,
+      "unit": "ticks",
+      "per_second": 1185.656168988516,
+      "request_latency_ms": {
+        "count": 10,
+        "p50": 419.177,
+        "p95": 455.626,
+        "p99": 455.626,
+        "max": 455.626
+      },
+      "extra": {
+        "alerts_per_second": 49245,
+        "rule_evaluations_per_second": "23,713,123"
+      },
+      "engine": {
+        "rss_before_mb": 355.703125,
+        "rss_after_mb": 574.4375,
+        "store_log_mb": 174.95639419555664,
+        "store_live_mb": 106.11885070800781,
+        "store_keys": 416052,
+        "ticks": 5000,
+        "alerts_fired": 207672,
+        "rule_bindings": 40064
+      },
+      "checks": [
+        {
+          "name": "alert total",
+          "ok": true,
+          "detail": "reference 207,672, engine fired 207,672"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "25 of 25 sampled users exact, ids distinct"
+        }
+      ]
+    },
+    {
+      "scenario": "storm",
+      "about": "alert storm: every second tick fires every rule on its symbol",
+      "params": {
+        "rules": 10000,
+        "senders": 4,
+        "symbols": 100,
+        "ticks_per_request": 500
+      },
+      "seconds": 4.859268875,
+      "ops": 20000,
+      "unit": "ticks",
+      "per_second": 4115.845513899455,
+      "request_latency_ms": {
+        "count": 40,
+        "p50": 429.967,
+        "p95": 759.967,
+        "p99": 780.54,
+        "max": 780.54
+      },
+      "extra": {
+        "alerts_per_second": 206306
+      },
+      "engine": {
+        "rss_before_mb": 574.4375,
+        "rss_after_mb": 1748.78125,
+        "store_log_mb": 513.2726144790649,
+        "store_live_mb": 367.15536308288574,
+        "store_keys": 1433652,
+        "ticks": 20000,
+        "alerts_fired": 1002500,
+        "rule_bindings": 50064
+      },
+      "checks": [
+        {
+          "name": "alert total",
+          "ok": true,
+          "detail": "reference 1,002,500, engine fired 1,002,500"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "25 of 25 sampled users exact, ids distinct"
+        }
+      ]
+    },
+    {
+      "scenario": "indicators",
+      "about": "indicator-heavy rules: 40 distinct indicators per symbol",
+      "params": {
+        "bindings": 8000,
+        "rules": 40,
+        "senders": 8,
+        "symbols": 200
+      },
+      "seconds": 3.213886333,
+      "ops": 400000,
+      "unit": "ticks",
+      "per_second": 124459.90883150502,
+      "request_latency_ms": {
+        "count": 80,
+        "p50": 312.999,
+        "p95": 377.24,
+        "p99": 384.689,
+        "max": 384.689
+      },
+      "extra": {
+        "engine_time_spanned": "1h40m0s"
+      },
+      "engine": {
+        "rss_before_mb": 1748.78125,
+        "rss_after_mb": 630.953125,
+        "store_log_mb": 537.9980411529541,
+        "store_live_mb": 374.10809993743896,
+        "store_keys": 1452978,
+        "ticks": 400000,
+        "alerts_fired": 15343,
+        "rule_bindings": 58064
+      },
+      "checks": [
+        {
+          "name": "indicator rules fire",
+          "ok": true,
+          "detail": "15,343 alerts"
+        }
+      ]
+    },
+    {
+      "scenario": "readers",
+      "about": "readers during writes: alert and rule lists while ticks pour in",
+      "params": {
+        "rules": 20000,
+        "senders": 8,
+        "symbols": 2000,
+        "ticks_per_request": 5000
+      },
+      "seconds": 9.071959292,
+      "ops": 480000,
+      "unit": "ticks",
+      "per_second": 52910.290329816875,
+      "request_latency_ms": {
+        "count": 96,
+        "p50": 684.126,
+        "p95": 1058.585,
+        "p99": 1103.73,
+        "max": 1103.73
+      },
+      "extra": {
+        "alerts_per_second": 2314,
+        "reads": "74,155 requests on 32 connections: p50 1.8 ms, p99 26.3 ms, max 157.8 ms"
+      },
+      "engine": {
+        "rss_before_mb": 624.5,
+        "rss_after_mb": 1638.671875,
+        "store_log_mb": 555.2672691345215,
+        "store_live_mb": 379.76853466033936,
+        "store_keys": 1474055,
+        "ticks": 480000,
+        "alerts_fired": 21001,
+        "rule_bindings": 58064
+      },
+      "checks": [
+        {
+          "name": "alert total",
+          "ok": true,
+          "detail": "reference 21,001, engine fired 21,001"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "25 of 25 sampled users exact, ids distinct"
+        },
+        {
+          "name": "reads succeed under write load",
+          "ok": true,
+          "detail": "0 failed"
+        }
+      ]
+    },
+    {
+      "scenario": "symbols",
+      "about": "symbol explosion: a huge number of symbols seen once",
+      "seconds": 1.3733835,
+      "ops": 200000,
+      "unit": "new symbols",
+      "per_second": 145625.74837982253,
+      "request_latency_ms": {
+        "count": 20,
+        "p50": 233.003,
+        "p95": 420.05,
+        "p99": 420.05,
+        "max": 420.05
+      },
+      "extra": {
+        "memory_per_symbol_bytes": 4870,
+        "store_per_symbol_bytes": 293
+      },
+      "engine": {
+        "rss_before_mb": 1638.671875,
+        "rss_after_mb": 2436.1875,
+        "store_log_mb": 612.0022029876709,
+        "store_live_mb": 435.73862171173096,
+        "store_keys": 1674055,
+        "ticks": 200000,
+        "alerts_fired": 0,
+        "rule_bindings": 58064
+      }
+    },
+    {
+      "scenario": "crash",
+      "about": "kill -9 during ingestion, five times: nothing lost, nothing repeated",
+      "params": {
+        "rules": 2000,
+        "senders": 4,
+        "symbols": 200
+      },
+      "seconds": 68.852342458,
+      "ops": 300000,
+      "unit": "ticks",
+      "per_second": 4357.150233240072,
+      "extra": {
+        "kills": 5,
+        "requests_resent": 20,
+        "requests_split_per_symbol": 1
+      },
+      "engine": {
+        "rss_before_mb": 2434.703125,
+        "rss_after_mb": 2247.484375,
+        "store_log_mb": 629.7010011672974,
+        "store_live_mb": 442.2162837982178,
+        "store_keys": 1699364,
+        "ticks": 0,
+        "alerts_fired": 0,
+        "rule_bindings": 60064
+      },
+      "checks": [
+        {
+          "name": "engine was killed mid-run",
+          "ok": true,
+          "detail": "5 of 5 kills landed"
+        },
+        {
+          "name": "per-user alerts",
+          "ok": true,
+          "detail": "20 of 20 sampled users exact, ids distinct"
+        }
+      ]
+    },
+    {
+      "scenario": "live",
+      "about": "live feed flood: the WebSocket path at full rate",
+      "params": {
+        "bindings": 4000,
+        "symbols": 1000
+      },
+      "seconds": 15.207673625,
+      "ops": 761831,
+      "unit": "live ticks",
+      "per_second": 50095.17029268834,
+      "extra": {
+        "alerts_per_second": 2275,
+        "dropped_out_of_order": 0,
+        "max_queued_events": 1585,
+        "tick_to_alert_ms": "p50 44.040, p99 81.788, max 142.772 (since engine start)"
+      },
+      "engine": {
+        "rss_before_mb": 2236.828125,
+        "rss_after_mb": 812,
+        "store_log_mb": 643.9429321289062,
+        "store_live_mb": 452.19508171081543,
+        "store_keys": 1736218,
+        "ticks": 773778,
+        "alerts_fired": 35999,
+        "rule_bindings": 60148
+      },
+      "checks": [
+        {
+          "name": "feed keeps up",
+          "ok": true,
+          "detail": "at most 1585 events queued"
+        }
+      ]
+    }
+  ],
+  "scale": 1,
+  "url": "http://127.0.0.1:18081"
+}
