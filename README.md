@@ -15,6 +15,7 @@ Documentation:
 - [docs/DESIGN.md](docs/DESIGN.md): the design decisions and why each was taken, how it was verified, known limits, and what production would need next
 - [docs/architecture.html](docs/architecture.html): a walk through the life of a tick and of a rule ([diagram](docs/architecture.svg))
 - [docs/LOADTEST.md](docs/LOADTEST.md): load and stress test report, bottlenecks found and fixed
+- [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md): the final runs of the organisers' evals and of our own tests, with their output
 
 ![Alert engine architecture](docs/architecture.svg)
 
@@ -62,6 +63,18 @@ Documentation:
 **What it showed.** In every run all 15 correctness checks pass: each alert total equals the reference (155,857, 207,672 and 1,002,500 in three of the scenarios), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion nothing was lost or repeated. The same tests now guard later changes: after the six fixes from the adversarial review, the public evals, the self-check and the tick scenarios of the load test were run again before the push.
 
 The bottlenecks these runs exposed, the fixes with before and after figures, and the scenarios that still bend the engine are in the [report](docs/LOADTEST.md).
+
+## Final test runs
+
+Both suites were run once more, from scratch, on the final engine code (12 December, 18:05 to 18:17 Dubai time). The commands, the complete output and the machine are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+
+| Suite | Against | Result |
+|---|---|---|
+| Organisers' public evals | the real Twelve Data API and WebSocket feed | 25/25: levels 1 and 2 pass |
+| Organisers' restart check | the same engine after `kill -9` | 15/15: level 3 passes; back 0.04 s after the restart |
+| Our level 4/5 self-check | the same engine | pass: 294 indicator alerts exact, 10,185 of 10,185 alerts at scale |
+| Our load and stress test | a second engine on the fake market | 15 of 15 correctness checks over ten scenarios, five `kill -9` included |
+| Unit tests with the race detector, `gofmt`, `go vet`, `golangci-lint` | | all pass, 0 issues |
 
 ## Run
 
