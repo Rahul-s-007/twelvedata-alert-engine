@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -379,4 +380,66 @@ func TestNewRuleDoesNotCrossOnItsFirstTick(t *testing.T) {
 	if got := e.fired("u1"); !equal(got, []int{3}) {
 		t.Fatalf("fired at %v, want [3]", got)
 	}
+}
+
+func TestConcurrentFeedsKeepEachSymbolInOrder(t *testing.T) {
+	const symbols, ticks = 8, 60
+	e := start(t, t.TempDir())
+	for s := range symbols {
+		e.rule(fmt.Sprintf("u%d", s), fmt.Sprintf("EVAL:S%d", s), priceAbove10)
+	}
+
+	// One request per tick from eight senders at once, the way separate
+	// clients would arrive, plus a sender whose batches are out of order
+	// and must be refused without leaving a trace.
+	var wg sync.WaitGroup
+	for s := range symbols {
+		wg.Go(func() {
+			symbol := fmt.Sprintf("EVAL:S%d", s)
+			for i := range ticks {
+				price := 9.0
+				if i%2 == 1 {
+					price = 11
+				}
+				if err := e.stream.Feed(context.Background(), []market.Tick{at(symbol, i, price)}); err != nil {
+					t.Errorf("feed %s tick %d: %v", symbol, i, err)
+					return
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for range ticks {
+			err := e.stream.Feed(context.Background(), []market.Tick{at("EVAL:X", 5, 50), at("EVAL:X", 4, 50)})
+			if apierr.KindOf(err) != apierr.Invalid {
+				t.Errorf("out-of-order batch: got %v, want an invalid-request error", err)
+				return
+			}
+		}
+	})
+	wg.Wait()
+
+	var want []int
+	for i := 1; i < ticks; i += 2 {
+		want = append(want, i)
+	}
+	for s := range symbols {
+		if got := e.fired(fmt.Sprintf("u%d", s)); !equal(got, want) {
+			t.Errorf("symbol %d fired at %v, want every odd second", s, got)
+		}
+	}
+	// The refused batches did not move EVAL:X's clock.
+	e.feed(at("EVAL:X", 0, 1))
+}
+
+func TestOrderCheckSurvivesRestart(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.feed(at("EVAL:A", 10, 5))
+
+	e = e.restart()
+	err := e.stream.Feed(context.Background(), []market.Tick{at("EVAL:A", 9, 5)})
+	if apierr.KindOf(err) != apierr.Invalid {
+		t.Fatalf("tick older than one from before the restart: got %v, want an invalid-request error", err)
+	}
+	e.feed(at("EVAL:A", 10, 6))
 }
