@@ -149,16 +149,12 @@ func (sh *shard) evaluate(s *symbolState, b *binding, t market.Tick, cs *changes
 	if b.pending() {
 		return
 	}
-	var holds bool
-	if b.started {
-		holds = b.bound.Eval()
-	} else {
-		holds, b.started = b.bound.EvalFirst(), true
-	}
+	holds := b.bound.Eval()
 	if holds == b.active {
 		return
 	}
 	b.active = holds
+	s.changed = true
 	if !holds {
 		// Re-armed: the next time the condition is true it fires.
 		cs.ops = append(cs.ops, storage.Delete(triggerKey(b.rule.ID, s.name)))
@@ -197,7 +193,13 @@ func (sh *shard) commit(cs *changeset) {
 		if sh.symbols[s.name] != s {
 			continue // dropped later in the same batch
 		}
-		if !s.eval && now.Sub(s.savedAt) < liveSaveEvery {
+		// A live symbol's state is saved every liveSaveEvery, and always in
+		// the record of a batch that fired or re-armed one of its rules:
+		// the trigger bits and the price they were decided on must not
+		// come apart, or a restart would see the same crossing again.
+		changed := s.changed
+		s.changed = false
+		if !s.eval && !changed && now.Sub(s.savedAt) < liveSaveEvery {
 			continue
 		}
 		rec, err := s.record()
@@ -231,7 +233,7 @@ func (sh *shard) attach(r *rule.Rule, symbol string, warm func(symbol, interval 
 	if s.bindings[r.ID] != nil {
 		return
 	}
-	b := &binding{rule: r, started: r.Restored}
+	b := &binding{rule: r}
 	missing := &condition.Sample{}
 	b.bound = condition.Bind(r.Tree, func(o condition.Operand) *condition.Sample {
 		switch o := o.(type) {

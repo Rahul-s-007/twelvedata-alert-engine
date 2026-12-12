@@ -149,27 +149,21 @@ func TestBoundValues(t *testing.T) {
 	}
 }
 
-func TestBoundEvalFirstIgnoresPreviousValues(t *testing.T) {
+func TestBoundEvalCrossesFromThePreviousValue(t *testing.T) {
 	t.Parallel()
-	crossing, err := condition.Parse([]byte(`{"any": [
-		{"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}},
-		{"left": {"price": {}}, "op": "gt", "right": {"value": 200}}]}`))
+	crossing, err := condition.Parse([]byte(`{"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The sample already carries a previous value below the level, as it
-	// would when another rule has been watching the symbol.
-	price := &condition.Sample{Prev: condition.Value{V: 90, OK: true}, Cur: condition.Value{V: 110, OK: true}}
+	price := &condition.Sample{Cur: condition.Value{V: 110, OK: true}}
 	bound := condition.Bind(crossing, func(condition.Operand) *condition.Sample { return price })
-
+	if bound.Eval() {
+		t.Error("Eval = true with no previous value, want false: nothing can have crossed")
+	}
+	// The sample carries the symbol's previous value whether or not this
+	// rule existed when it arrived.
+	price.Prev = condition.Value{V: 90, OK: true}
 	if !bound.Eval() {
 		t.Error("Eval = false, want true: 90 -> 110 crosses 100")
-	}
-	if bound.EvalFirst() {
-		t.Error("EvalFirst = true, want false: on a rule's first step nothing has crossed yet")
-	}
-	price.Cur.V = 250
-	if !bound.EvalFirst() {
-		t.Error("EvalFirst = false, want true: comparisons of current values still apply")
 	}
 }

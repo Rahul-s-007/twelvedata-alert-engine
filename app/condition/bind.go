@@ -54,32 +54,26 @@ func (b *Bound) bind(n *Node, resolve func(Operand) *Sample) boundNode {
 	return boundNode{leaf: leaf}
 }
 
-// Eval reports whether the condition holds for the current samples.
-func (b *Bound) Eval() bool { return b.root.eval(false) }
+// Eval reports whether the condition holds for the current samples. A
+// crossing compares each sample's previous value with its current one, so a
+// rule created on a symbol that already has ticks can cross on its first
+// step: the previous tick is the symbol's, whoever was watching it.
+func (b *Bound) Eval() bool { return b.root.eval() }
 
-// EvalFirst is Eval for a rule's first step. Samples can be shared with
-// rules that have been running for a while and so carry a previous value,
-// but the new rule has not seen a previous step: for it, nothing can have
-// crossed yet.
-func (b *Bound) EvalFirst() bool { return b.root.eval(true) }
-
-func (n *boundNode) eval(first bool) bool {
+func (n *boundNode) eval() bool {
 	switch {
 	case n.leaf != nil:
-		if first {
-			return n.leaf.cmp.fn(&Sample{Cur: n.leaf.left.Cur}, &Sample{Cur: n.leaf.right.Cur})
-		}
 		return n.leaf.cmp.fn(n.leaf.left, n.leaf.right)
 	case n.all != nil:
 		for i := range n.all {
-			if !n.all[i].eval(first) {
+			if !n.all[i].eval() {
 				return false
 			}
 		}
 		return true
 	}
 	for i := range n.any {
-		if n.any[i].eval(first) {
+		if n.any[i].eval() {
 			return true
 		}
 	}

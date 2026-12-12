@@ -366,19 +366,54 @@ func TestManyRulesAndSymbols(t *testing.T) {
 	}
 }
 
-func TestNewRuleDoesNotCrossOnItsFirstTick(t *testing.T) {
-	e := start(t, t.TempDir())
-	e.rule("other", "EVAL:A", priceAbove10)
-	e.feed(at("EVAL:A", 0, 9)) // the symbol has a tick before the rule exists
-
-	e.rule("u1", "EVAL:A", crossesAbove10)
-	e.feed(at("EVAL:A", 1, 11))
-	if got := e.fired("u1"); len(got) != 0 {
-		t.Fatalf("fired at %v on the rule's first tick; it has no previous tick of its own", got)
+// A crossing is "on the previous tick left <= right, on this one left >
+// right". The previous tick is the symbol's: a rule created between the two
+// ticks sees the crossing, and a restart in between changes nothing.
+func TestNewRuleCrossesFromTheSymbolsPreviousTick(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart %v", restart), func(t *testing.T) {
+			e := start(t, t.TempDir())
+			e.feed(at("EVAL:A", 0, 9)) // before the rule exists
+			e.rule("u1", "EVAL:A", crossesAbove10)
+			if restart {
+				e = e.restart()
+			}
+			e.feed(at("EVAL:A", 1, 11))
+			if got := e.fired("u1"); !equal(got, []int{1}) {
+				t.Fatalf("fired at %v, want [1]: the price went from 9 to 11", got)
+			}
+			e.feed(at("EVAL:A", 2, 12), at("EVAL:A", 3, 9), at("EVAL:A", 4, 11))
+			if got := e.fired("u1"); !equal(got, []int{1, 4}) {
+				t.Fatalf("fired at %v, want [1 4]", got)
+			}
+		})
 	}
-	e.feed(at("EVAL:A", 2, 9), at("EVAL:A", 3, 11))
-	if got := e.fired("u1"); !equal(got, []int{3}) {
-		t.Fatalf("fired at %v, want [3]", got)
+}
+
+// A crossing that happened before the rule existed is not the rule's.
+func TestNewRuleDoesNotReportAnEarlierCrossing(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.feed(at("EVAL:A", 0, 9), at("EVAL:A", 1, 11))
+	e.rule("u1", "EVAL:A", crossesAbove10)
+	e.feed(at("EVAL:A", 2, 12))
+	if got := e.fired("u1"); len(got) != 0 {
+		t.Fatalf("fired at %v, want nothing: 11 -> 12 crosses nothing", got)
+	}
+}
+
+// A live symbol's state is written at intervals, but never apart from the
+// trigger bits: a crossing that fired and ended just before a kill must not
+// be seen again from an older saved price.
+func TestLiveCrossingDoesNotRepeatAfterKill(t *testing.T) {
+	e := start(t, t.TempDir())
+	e.rule("u1", "BTC/USD", crossesAbove10)
+	e.feed(at("BTC/USD", 0, 9))
+	e.feed(at("BTC/USD", 1, 11)) // fires
+	e.feed(at("BTC/USD", 2, 12)) // the crossing is over: re-armed
+	e = e.restart()              // well inside the save interval
+	e.feed(at("BTC/USD", 3, 13))
+	if got := e.fired("u1"); !equal(got, []int{1}) {
+		t.Fatalf("fired at %v, want [1]: one crossing, one alert", got)
 	}
 }
 

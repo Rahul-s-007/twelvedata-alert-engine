@@ -122,19 +122,16 @@ func TestLevelIndexCollect(t *testing.T) {
 // modelRule is what an engine that looks at every rule on every tick would
 // keep for one rule: the reference the indexed engine must agree with.
 type modelRule struct {
-	user    string
-	id      string
-	symbol  string
-	op      string
-	level   float64
-	active  bool
-	started bool
-	fired   []int
+	user   string
+	id     string
+	symbol string
+	op     string
+	level  float64
+	active bool
+	fired  []int
 }
 
 func (m *modelRule) step(sec int, prev float64, havePrev bool, cur float64) {
-	first := !m.started
-	m.started = true
 	var holds bool
 	switch m.op {
 	case "gt":
@@ -146,9 +143,9 @@ func (m *modelRule) step(sec int, prev float64, havePrev bool, cur float64) {
 	case "lte":
 		holds = cur <= m.level
 	case "crosses_above":
-		holds = !first && havePrev && prev <= m.level && cur > m.level
+		holds = havePrev && prev <= m.level && cur > m.level
 	case "crosses_below":
-		holds = !first && havePrev && prev >= m.level && cur < m.level
+		holds = havePrev && prev >= m.level && cur < m.level
 	}
 	if holds && !m.active {
 		m.fired = append(m.fired, sec)
@@ -192,9 +189,6 @@ func TestIndexedRulesFireLikeAFullWalk(t *testing.T) {
 					live = slices.Delete(live, i, i+1)
 				case n < 19:
 					e = e.restart()
-					for _, m := range live {
-						m.started = true // a restored rule carries on
-					}
 				default:
 					symbol := symbols[rng.IntN(len(symbols))]
 					price := grid()

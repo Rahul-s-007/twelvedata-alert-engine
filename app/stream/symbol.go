@@ -49,6 +49,7 @@ type symbolState struct {
 
 	savedAt time.Time // last time the state was written to the store
 	inBatch bool      // already listed in the current changeset
+	changed bool      // a rule fired or re-armed in the current changeset
 }
 
 // series is the candle history of one interval and the indicators on it.
@@ -86,11 +87,6 @@ type binding struct {
 	// active is true from the tick the rule fired until the condition is
 	// next false. It is what makes one crossing one alert.
 	active bool
-	// started is false until the rule has been evaluated once. A crossing
-	// needs a previous step, and the symbol's ticks from before the rule
-	// existed are not steps the rule saw.
-	started bool
-
 	// For a binding in the level index: whether its operator is a
 	// crossing, and the tick number at which it was last picked.
 	indexed  bool
