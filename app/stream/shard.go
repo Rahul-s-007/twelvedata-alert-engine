@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -60,6 +61,10 @@ type shard struct {
 	store   *storage.Store
 	log     *slog.Logger
 	latency *metrics.Histogram
+
+	// picked is scratch space for the bindings the level index selects
+	// for a tick; only the shard's goroutine uses it.
+	picked []*binding
 
 	ticks      atomic.Uint64
 	fired      atomic.Uint64
@@ -127,37 +132,49 @@ func (sh *shard) onTick(t market.Tick, cs *changeset) {
 	s.apply(t)
 	cs.touch(s)
 
-	for _, b := range s.bindings {
-		if b.pending() {
-			continue
-		}
-		var holds bool
-		if b.started {
-			holds = b.bound.Eval()
-		} else {
-			holds, b.started = b.bound.EvalFirst(), true
-		}
-		if holds == b.active {
-			continue
-		}
-		b.active = holds
-		if !holds {
-			// Re-armed: the next time the condition is true it fires.
-			cs.ops = append(cs.ops, storage.Delete(triggerKey(b.rule.ID, s.name)))
-			continue
-		}
-		cs.ops = append(cs.ops, storage.Put(triggerKey(b.rule.ID, s.name), nil))
-		cs.alerts = append(cs.alerts, &alert.Alert{
-			ID:          alert.ID(b.rule.ID, s.name, alert.TickCause(s.seq, t.Time)),
-			RuleID:      b.rule.ID,
-			RuleName:    b.rule.Name,
-			UserID:      b.rule.UserID,
-			Symbol:      s.name,
-			TriggeredAt: alert.Time{Time: t.Time},
-			DetectedAt:  alert.Time{Time: time.Now().UTC()},
-			Values:      values(b.bound),
-		})
+	for _, b := range s.scan {
+		sh.evaluate(s, b, t, cs)
 	}
+	sh.picked = s.levels.collect(sh.picked[:0], &s.price, s.seq)
+	for _, b := range sh.picked {
+		sh.evaluate(s, b, t, cs)
+		s.levels.settle(b)
+	}
+}
+
+// evaluate checks one binding against the tick just applied to its symbol
+// and records what changed: an alert when the condition becomes true, the
+// trigger bit either way.
+func (sh *shard) evaluate(s *symbolState, b *binding, t market.Tick, cs *changeset) {
+	if b.pending() {
+		return
+	}
+	var holds bool
+	if b.started {
+		holds = b.bound.Eval()
+	} else {
+		holds, b.started = b.bound.EvalFirst(), true
+	}
+	if holds == b.active {
+		return
+	}
+	b.active = holds
+	if !holds {
+		// Re-armed: the next time the condition is true it fires.
+		cs.ops = append(cs.ops, storage.Delete(triggerKey(b.rule.ID, s.name)))
+		return
+	}
+	cs.ops = append(cs.ops, storage.Put(triggerKey(b.rule.ID, s.name), nil))
+	cs.alerts = append(cs.alerts, &alert.Alert{
+		ID:          alert.ID(b.rule.ID, s.name, alert.TickCause(s.seq, t.Time)),
+		RuleID:      b.rule.ID,
+		RuleName:    b.rule.Name,
+		UserID:      b.rule.UserID,
+		Symbol:      s.name,
+		TriggeredAt: alert.Time{Time: t.Time},
+		DetectedAt:  alert.Time{Time: time.Now().UTC()},
+		Values:      values(b.bound),
+	})
 }
 
 func values(b *condition.Bound) map[string]any {
@@ -211,10 +228,8 @@ func (sh *shard) attach(r *rule.Rule, symbol string, warm func(symbol, interval 
 		s = newSymbol(symbol)
 		sh.symbols[symbol] = s
 	}
-	for _, b := range s.bindings {
-		if b.rule.ID == r.ID {
-			return
-		}
+	if s.bindings[r.ID] != nil {
+		return
 	}
 	b := &binding{rule: r, started: r.Restored}
 	missing := &condition.Sample{}
@@ -237,7 +252,13 @@ func (sh *shard) attach(r *rule.Rule, symbol string, warm func(symbol, interval 
 	// The trigger flag survives restarts: a rule that already fired for a
 	// condition that is still true must not fire again.
 	_, b.active = sh.store.Get(triggerKey(r.ID, symbol))
-	s.bindings = append(s.bindings, b)
+	s.bindings[r.ID] = b
+	if level, crossing, ok := priceLevel(r.Tree); ok {
+		b.indexed, b.crossing = true, crossing
+		s.levels.add(level, b)
+	} else {
+		s.scan = append(s.scan, b)
+	}
 	sh.bindings.Add(1)
 }
 
@@ -247,17 +268,18 @@ func (sh *shard) detach(r *rule.Rule, symbol string, cs *changeset) {
 	if s == nil {
 		return
 	}
-	for i, b := range s.bindings {
-		if b.rule.ID != r.ID {
-			continue
-		}
+	if b := s.bindings[r.ID]; b != nil {
 		for _, sl := range b.slots {
 			s.releaseSlot(sl)
 		}
-		s.bindings = append(s.bindings[:i], s.bindings[i+1:]...)
+		delete(s.bindings, r.ID)
+		if b.indexed {
+			s.levels.remove(b)
+		} else {
+			s.scan = slices.DeleteFunc(s.scan, func(x *binding) bool { return x == b })
+		}
 		sh.bindings.Add(-1)
 		cs.ops = append(cs.ops, storage.Delete(triggerKey(r.ID, symbol)))
-		break
 	}
 	if len(s.bindings) == 0 && !s.eval {
 		// Nothing watches this live symbol any more: drop its state so

@@ -35,7 +35,13 @@ type symbolState struct {
 	lastTime time.Time
 	price    condition.Sample
 	series   map[string]*series
-	bindings []*binding
+
+	// Every rule bound to the symbol, by rule ID. A tick evaluates the
+	// bindings in scan, in the order they were bound, and those the level
+	// index picks for it; each binding is in one of the two.
+	bindings map[string]*binding
+	scan     []*binding
+	levels   levelIndex
 
 	// saved holds indicator state read from the store, until the rule that
 	// owns each indicator binds again after a restart.
@@ -84,10 +90,19 @@ type binding struct {
 	// needs a previous step, and the symbol's ticks from before the rule
 	// existed are not steps the rule saw.
 	started bool
+
+	// For a binding in the level index: whether its operator is a
+	// crossing, and the tick number at which it was last picked.
+	indexed  bool
+	crossing bool
+	seen     uint64
 }
 
 func newSymbol(name string) *symbolState {
-	s := &symbolState{name: name, eval: isEval(name), series: make(map[string]*series)}
+	s := &symbolState{
+		name: name, eval: isEval(name),
+		series: make(map[string]*series), bindings: make(map[string]*binding),
+	}
 	if s.eval {
 		for _, interval := range evalIntervals {
 			s.ensureSeries(interval)
