@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,10 @@ func (s *Service) List(userID, since, limit string) ([]*Alert, error) {
 // Count returns the number of stored alerts.
 func (s *Service) Count() int { return s.repo.Count() }
 
+// maxUnixMillis is the year 5138 in milliseconds: anything larger is not a
+// timestamp.
+const maxUnixMillis = 1e14
+
 // ParseTime reads an RFC 3339 time or a unix time in seconds or
 // milliseconds. Empty means the beginning of time.
 func ParseTime(s string) (time.Time, error) {
@@ -53,6 +58,9 @@ func ParseTime(s string) (time.Time, error) {
 		return time.Time{}, nil
 	}
 	if n, err := strconv.ParseFloat(s, 64); err == nil {
+		if math.IsNaN(n) || n < 0 || n > maxUnixMillis {
+			return time.Time{}, apierr.New(apierr.Invalid, "%q is not a unix timestamp in seconds or milliseconds", s)
+		}
 		if n > 1e11 {
 			return time.UnixMilli(int64(n)).UTC(), nil
 		}
