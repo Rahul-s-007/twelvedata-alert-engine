@@ -94,3 +94,22 @@ func asJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+// since returns what Since returns, decoded.
+func since(t *testing.T, repo *Repository, user string, from time.Time, limit int) []*Alert {
+	t.Helper()
+	return parse(t, repo.Since(user, from, limit))
+}
+
+// parse decodes alerts served as JSON.
+func parse(t *testing.T, raw []json.RawMessage) []*Alert {
+	t.Helper()
+	out := make([]*Alert, len(raw))
+	for i, doc := range raw {
+		out[i] = &Alert{}
+		if err := json.Unmarshal(doc, out[i]); err != nil {
+			t.Fatalf("decode alert %s: %v", doc, err)
+		}
+	}
+	return out
+}

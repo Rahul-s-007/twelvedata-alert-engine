@@ -68,9 +68,9 @@ func TestEvalTicksEndpoint(t *testing.T) {
 		if status != http.StatusOK || body["accepted"] != float64(2) {
 			t.Fatalf("got %d %v, want 200 with accepted 2", status, body)
 		}
-		list, err := e.alerts.List("u1", "", "")
-		if err != nil || len(list) != 1 {
-			t.Fatalf("alerts right after the response: %v, %v; want one", list, err)
+		list := e.alertsOf("u1")
+		if len(list) != 1 {
+			t.Fatalf("%d alerts right after the response, want one", len(list))
 		}
 		if got := list[0].TriggeredAt.Format("15:04:05.000"); got != "15:00:00.480" {
 			t.Errorf("triggered_at %s, want the tick's own time 15:00:00.480", got)

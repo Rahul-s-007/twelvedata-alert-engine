@@ -344,7 +344,11 @@ func TestEvaluateAlertsOncePerClosedCandle(t *testing.T) {
 		t.Fatalf("%d alerts after the candle closed above 10, want 1", n)
 	}
 	list, _ := f.alerts.List("u1", "", "")
-	if got := list[0].TriggeredAt.Format(time.DateOnly); got != "2026-03-20" {
+	var first alert.Alert
+	if err := json.Unmarshal(list[0], &first); err != nil {
+		t.Fatalf("decode alert: %v", err)
+	}
+	if got := first.TriggeredAt.Format(time.DateOnly); got != "2026-03-20" {
 		t.Errorf("triggered_at date = %s, want 2026-03-20", got)
 	}
 

@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -27,8 +28,9 @@ func (s *Service) Commit(alerts []*Alert, state []storage.Op) error {
 	return s.repo.Commit(alerts, state)
 }
 
-// List returns a user's alerts detected at or after since.
-func (s *Service) List(userID, since, limit string) ([]*Alert, error) {
+// List returns a user's alerts detected at or after since, oldest first,
+// each as the JSON document the API serves.
+func (s *Service) List(userID, since, limit string) ([]json.RawMessage, error) {
 	from, err := ParseTime(since)
 	if err != nil {
 		return nil, apierr.New(apierr.Invalid, "since: %s", err)

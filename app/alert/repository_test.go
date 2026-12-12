@@ -27,7 +27,7 @@ func TestCommitStoresAlerts(t *testing.T) {
 	if repo.Exists(ID("r_1", "USD/JPY", "tick:1:0")) {
 		t.Error("Exists = true for an alert that was never committed")
 	}
-	got := repo.Since("alice", time.Time{}, 0)
+	got := since(t, repo, "alice", time.Time{}, 0)
 	if want := []*Alert{first, second}; asJSON(t, got) != asJSON(t, want) {
 		t.Errorf("Since = %s\nwant %s", asJSON(t, got), asJSON(t, want))
 	}
@@ -47,13 +47,13 @@ func TestCommitDropsDuplicates(t *testing.T) {
 	if got := repo.Count(); got != 1 {
 		t.Errorf("Count = %d, want 1", got)
 	}
-	if got := ids(repo.Since("alice", time.Time{}, 0)); !slices.Equal(got, []string{a.ID}) {
+	if got := ids(since(t, repo, "alice", time.Time{}, 0)); !slices.Equal(got, []string{a.ID}) {
 		t.Errorf("Since = %v, want the alert once: [%s]", got, a.ID)
 	}
 
 	// The duplicate must not have reached the disk either.
 	repo = reopen(t, store, path, 100)
-	if got := ids(repo.Since("alice", time.Time{}, 0)); !slices.Equal(got, []string{a.ID}) {
+	if got := ids(since(t, repo, "alice", time.Time{}, 0)); !slices.Equal(got, []string{a.ID}) {
 		t.Errorf("Since after a restart = %v, want the alert once: [%s]", got, a.ID)
 	}
 }
@@ -137,8 +137,8 @@ func TestSince(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := repo.Since("alice", tc.since, tc.limit)
-			if !slices.Equal(ids(got), ids(tc.want)) {
-				t.Errorf("Since = %v, want %v", ids(got), ids(tc.want))
+			if !slices.Equal(ids(parse(t, got)), ids(tc.want)) {
+				t.Errorf("Since = %v, want %v", ids(parse(t, got)), ids(tc.want))
 			}
 			if got == nil {
 				t.Error("Since = nil, want an empty list: the API renders it as []")
@@ -155,7 +155,7 @@ func TestSinceReturnsItsOwnSlice(t *testing.T) {
 	got := repo.Since("alice", time.Time{}, 0)
 	got[0] = nil
 
-	if again := repo.Since("alice", time.Time{}, 0); len(again) != 1 || again[0] != a {
+	if again := since(t, repo, "alice", time.Time{}, 0); len(again) != 1 || again[0].ID != a.ID {
 		t.Error("changing a returned list changed what the repository holds")
 	}
 }
@@ -177,7 +177,7 @@ func TestUsersSeeOnlyTheirOwnAlerts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.user, func(t *testing.T) {
-			if got := ids(repo.Since(tc.user, time.Time{}, 0)); !slices.Equal(got, tc.want) {
+			if got := ids(since(t, repo, tc.user, time.Time{}, 0)); !slices.Equal(got, tc.want) {
 				t.Errorf("Since(%s) = %v, want %v", tc.user, got, tc.want)
 			}
 		})
@@ -234,10 +234,10 @@ func TestCommitTrimsToMaxPerUser(t *testing.T) {
 
 			check := func(repo *Repository, when string) {
 				t.Helper()
-				if got, want := ids(repo.Since("alice", time.Time{}, 0)), ids(alice[2:]); !slices.Equal(got, want) {
+				if got, want := ids(since(t, repo, "alice", time.Time{}, 0)), ids(alice[2:]); !slices.Equal(got, want) {
 					t.Errorf("%s: alice has %v, want her newest %d: %v", when, got, maxPerUser, want)
 				}
-				if got := ids(repo.Since("bob", time.Time{}, 0)); !slices.Equal(got, []string{bob.ID}) {
+				if got := ids(since(t, repo, "bob", time.Time{}, 0)); !slices.Equal(got, []string{bob.ID}) {
 					t.Errorf("%s: bob has %v, want his alert untouched by alice's limit", when, got)
 				}
 				if got := repo.Count(); got != maxPerUser+1 {
@@ -279,10 +279,10 @@ func TestLoadRestoresAlerts(t *testing.T) {
 	}
 	// Every field survives, and alerts are back in detection order however
 	// they are keyed on disk.
-	if got, want := asJSON(t, restored.Since("alice", time.Time{}, 0)), asJSON(t, alice); got != want {
+	if got, want := asJSON(t, since(t, restored, "alice", time.Time{}, 0)), asJSON(t, alice); got != want {
 		t.Errorf("alice after a restart:\n got %s\nwant %s", got, want)
 	}
-	if got, want := asJSON(t, restored.Since("bob", time.Time{}, 0)), asJSON(t, []*Alert{bob}); got != want {
+	if got, want := asJSON(t, since(t, restored, "bob", time.Time{}, 0)), asJSON(t, []*Alert{bob}); got != want {
 		t.Errorf("bob after a restart:\n got %s\nwant %s", got, want)
 	}
 
@@ -319,7 +319,7 @@ func TestCommitFromManyGoroutines(t *testing.T) {
 					t.Errorf("Commit: %v", err)
 					return
 				}
-				repo.Since("alice", time.Time{}, 10)
+				since(t, repo, "alice", time.Time{}, 10)
 			}
 		})
 	}
@@ -328,7 +328,7 @@ func TestCommitFromManyGoroutines(t *testing.T) {
 	if got, want := repo.Count(), workers*perWorker+1; got != want {
 		t.Errorf("Count = %d, want %d: every distinct firing once", got, want)
 	}
-	got := repo.Since("alice", time.Time{}, 0)
+	got := since(t, repo, "alice", time.Time{}, 0)
 	inOrder := slices.IsSortedFunc(got, func(a, b *Alert) int { return a.DetectedAt.Compare(b.DetectedAt.Time) })
 	if !inOrder {
 		t.Error("alerts committed concurrently are not in detection order")

@@ -109,8 +109,8 @@ func TestServiceList(t *testing.T) {
 			if err != nil {
 				t.Fatalf("List: %v", err)
 			}
-			if !slices.Equal(ids(got), ids(tc.want)) {
-				t.Errorf("List = %v, want %v", ids(got), ids(tc.want))
+			if !slices.Equal(ids(parse(t, got)), ids(tc.want)) {
+				t.Errorf("List = %v, want %v", ids(parse(t, got)), ids(tc.want))
 			}
 		})
 	}
@@ -135,7 +135,7 @@ func TestServiceListRejectsBadParameters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := svc.List("alice", tc.since, tc.limit)
 			if err == nil {
-				t.Fatalf("List = %v, want an error", ids(got))
+				t.Fatalf("List = %s, want an error", got)
 			}
 			if kind := apierr.KindOf(err); kind != apierr.Invalid {
 				t.Errorf("error kind = %v (%v), want Invalid", kind, err)

@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -97,13 +98,27 @@ func (e *engine) feed(ticks ...market.Tick) {
 // fired returns the tick times of the user's alerts as seconds after t0.
 func (e *engine) fired(user string) []int {
 	e.t.Helper()
-	list, err := e.alerts.List(user, "", "")
-	if err != nil {
-		e.t.Fatalf("list alerts: %v", err)
-	}
+	list := e.alertsOf(user)
 	out := make([]int, 0, len(list))
 	for _, a := range list {
 		out = append(out, int(a.TriggeredAt.Sub(t0)/time.Second))
+	}
+	return out
+}
+
+// alertsOf returns the user's alerts as the API lists them, decoded.
+func (e *engine) alertsOf(user string) []*alert.Alert {
+	e.t.Helper()
+	docs, err := e.alerts.List(user, "", "")
+	if err != nil {
+		e.t.Fatalf("list alerts: %v", err)
+	}
+	out := make([]*alert.Alert, len(docs))
+	for i, doc := range docs {
+		out[i] = &alert.Alert{}
+		if err := json.Unmarshal(doc, out[i]); err != nil {
+			e.t.Fatalf("decode alert %s: %v", doc, err)
+		}
 	}
 	return out
 }
