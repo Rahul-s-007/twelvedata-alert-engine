@@ -198,60 +198,108 @@ The hackathon scores the engine: correct alerts, no duplicates, restart, scale. 
 | Authentication and tenancy | The user id is a URL segment anyone can type; CORS is open | API keys, roles, per-tenant quotas, request rate limits |
 | Alert delivery | Alerts are stored and polled | Push by webhook, email and mobile, with retries, a dead-letter queue and delivery receipts |
 | High availability | One process, one disk, one WebSocket connection | A standby with failover, and backfill of the ticks missed while down |
-| Backups and corruption handling | One log file on local disk | Off-machine copies, restore drills, and stopping on a failed write or a damaged log instead of carrying on |
+| Backups and corruption handling | One log file on local disk | Off-machine copies, restore drills, and stopping on a failed write or a damaged log |
 | Bounded state | Everything in memory, about 1.1 GB per million alerts | Retention, archival to cold storage, paginated reads by default |
+
+Each plan below has a goal, steps in build order, how it would be tested and a finish line. Efforts are rough estimates for one engineer.
 
 ### Authentication and tenancy
 
 *Why not now:* the organisers' script calls the API without credentials and picks its own user ids, so any authentication would have failed the evals.
 
-1. **API keys.** A middleware in `app/httpapi` (the router already lists its middleware explicitly) resolves `Authorization: Bearer <key>` to a tenant. Keys are stored hashed in the store under their own prefix, next to rules and alerts; a `keys` cobra command issues and revokes them.
-2. **Tenancy.** The user id in the path must belong to the key's tenant, checked in one place before any controller runs. CORS becomes an allow-list.
-3. **Quotas and rate limits.** The per-user rule cap in `app/rule/service.go` becomes per-tenant settings (rules, symbols per rule, stored alerts), plus a token bucket per key for requests.
-4. **Roles and audit.** Read-only and admin keys; `POST /eval/ticks` moves behind an admin role or a start-up flag; every rule change is appended to an audit trail with the key that made it.
+*Goal:* every request belongs to a tenant, and a tenant can reach only its own users' rules and alerts.
+
+1. **Tenants and keys.** A tenant record holds its quotas; a key record holds tenant, role, creation time and a revoked flag. Only the SHA-256 of a key is stored, so a leaked data file leaks no usable key. Keys are issued and revoked through `/admin/keys`, which is guarded by a bootstrap admin key from the environment.
+2. **Middleware.** One handler in `app/httpapi` reads `Authorization: Bearer <key>`, looks up the hash and puts tenant and role in the request context: 401 for a missing, unknown or revoked key, 403 for the wrong tenant. Only `/healthz` stays open.
+3. **Scoped user ids.** Internally a user becomes `tenant/user`, so the same user id in two tenants is two users and no controller can forget the check. Existing data moves to a default tenant at the first start.
+4. **Quotas.** The per-user rule cap in `app/rule/service.go` becomes per-tenant settings: rules, symbols per rule, stored alerts. The credit limiter in `app/market` gains a share per tenant, so one tenant's rule over 5,000 symbols cannot use up everyone's API credits.
+5. **Rate limits.** A token bucket per key, in memory; over the limit is a 429 with `Retry-After`.
+6. **Roles and audit.** Read-only, write and admin keys. `POST /eval/ticks` needs the admin role or a start-up flag. Every rule and key change is appended to an audit trail with the key that made it.
+7. **Edges.** CORS becomes an allow-list per tenant; TLS ends at the proxy in front.
+
+- *Tested by:* table tests for the middleware (no key, revoked key, wrong tenant, read-only key writing); a randomised test in which two tenants create, list and delete at once and neither ever sees the other's data; the public evals run with a key.
+- *Done when:* no endpoint except `/healthz` answers without a key, and the cross-tenant test passes.
+- *Effort:* about 4 days.
 
 ### Alert delivery
 
 *Why not now:* the task defines an alert as a stored record read through `GET /alerts`, and the comparison with the reference is made there.
 
-1. **Outbox in the same record.** A delivery job is written in the same batch as the alert it belongs to, so the guarantee that already holds for alerts (all or nothing across a crash) extends to "every alert has a delivery pending or done". This is the reason to build delivery inside the engine and not beside it.
-2. **A delivery worker** (`app/notify`, with the usual controller, service, repository and worker) drains the outbox with exponential backoff. The alert id is deterministic, so it serves as the idempotency key a receiver can deduplicate on.
-3. **Webhooks first:** signed with an HMAC, a timeout per attempt, a dead-letter state after the last retry, and the delivery status visible on the alert. Email and mobile push follow as further channels behind the same interface.
-4. **Per-rule cooldown,** so a flapping condition cannot flood a receiver.
+*Goal:* every alert reaches every destination its rule names at least once, a receiver can discard repeats, and a failure is visible instead of silent.
+
+1. **Destinations.** A tenant registers destinations (`webhook`, later `email` and `push`) with a URL and a signing secret; a rule lists the destinations it notifies and an optional cooldown.
+2. **Outbox in the alert's record.** For each alert and destination a delivery job (attempts, next attempt time, status, last error) is written in the same batch as the alert. The all-or-nothing guarantee across a crash then covers delivery too: there is never an alert without its job. This is why delivery belongs inside the engine and not in a service beside it.
+3. **Worker.** `app/notify` keeps the due jobs in a heap ordered by next attempt time, rebuilt from the store at start. It runs off the tick path with bounded concurrency per destination, backs off from 1 second to 1 hour with jitter, and gives up after 24 hours, leaving the job in a dead-letter state.
+4. **Webhook contract.** `POST` of the alert JSON with `X-Alert-Id`, `X-Timestamp` and `X-Signature` (HMAC-SHA256 of timestamp and body). Any 2xx is delivered; a 410 switches the destination off; ten seconds per attempt. The alert id is deterministic, so it is the key a receiver deduplicates on. Destinations that resolve to private addresses are refused.
+5. **Visibility.** Each alert in `GET /alerts` shows its deliveries and their status; dead-lettered jobs can be listed and retried by hand.
+6. **Protection.** The per-rule cooldown stops a flapping condition; a circuit breaker pauses a destination after repeated failures; a storm of alerts to one destination is sent as a digest.
+7. **More channels.** Email and mobile push are further implementations of one `Channel` interface behind the same outbox and worker.
+
+- *Tested by:* a fake receiver that fails several times, times out or answers 500; `kill -9` between the alert's commit and its delivery, repeated under load; the storm scenario of the load test with delivery switched on, to show the tick path is not slowed.
+- *Done when:* in a `kill -9` loop against a flaky receiver, every alert id arrives at least once and none is missing.
+- *Effort:* about a week for webhooks, about 3 days for each further channel.
 
 ### High availability
 
-*Why not now:* the demo is one instance that is killed and restarted, and the engine restarts in a fraction of a second. Redundancy would not have changed a single eval result.
+*Why not now:* the demo is one instance that is killed and restarted, and the engine is back in a fraction of a second. Redundancy would not have changed an eval result.
 
-1. **Backfill the gap first; it is the cheapest gain.** Each symbol's last tick time is already in its saved state. On start and on every feed reconnect, fetch the 1-minute candles since then from `/time_series` (the warm-up loader already makes this call) and replay them through the normal tick path. Alerts for the downtime then appear late, at candle resolution, instead of never.
-2. **Warm standby by shipping the log.** Every committed batch is already one self-contained, checksummed record. A follower receives the records as they are synced and applies them to its own memory, which is exactly what replay at start does.
-3. **Failover with a lease.** The data-directory lock becomes a lease in a small coordination service. The follower takes the lease, subscribes to the feed and backfills the gap from step 1. The same hand-over gives deploys without downtime.
-4. **A second feed connection** on the standby, subscribed but not evaluating, so failover does not wait for a reconnect.
+*Goal:* no acknowledged data is lost when a machine dies, writes resume within ten seconds, and no alert is missed for good because the engine was down.
+
+1. **Gap backfill.** Each symbol's last tick time is already in its saved state. On start and on every feed reconnect the engine fetches the 1-minute candles since then from `/time_series` (the warm-up loader already makes this call, one credit per symbol, through the limiter) and replays their closes through the normal tick path. Alerts for the downtime carry a `backfilled` mark and the candle's time. A move that crossed and came back within one minute stays unseen.
+2. **Stale-feed detection.** A connection that is up but silent on symbols that normally tick is treated as down: reconnect, then backfill.
+3. **Log shipping.** Every committed batch is already one self-contained, checksummed record. The store serves records from a given offset; a second engine started with `--follow` applies them to its own memory exactly as replay at start does, and can serve reads.
+4. **Durability choice.** The leader answers either after the follower has the record (nothing acknowledged can be lost) or after its own disk sync only (faster, at most a second of exposure). This is a setting.
+5. **Lease and failover.** The data-directory lock becomes a lease with a short time-to-live in a coordination service. When it expires the follower takes it, subscribes to the feed, backfills the gap and accepts writes. The lease number is written into every record, so a deposed leader's late writes are rejected.
+6. **Routing.** A load balancer sends writes to whichever engine reports itself leader on a readiness endpoint.
+7. **Deploys without downtime.** A new version starts as a follower, catches up and is handed the lease.
+
+- *Tested by:* the crash scenario of the load test extended to two engines (kill the leader under load, compare alert totals with the reference); a network split in which the old leader must be refused; a fake-market test with a hole in the feed for the backfill.
+- *Done when:* killing the leader under the load test loses and repeats nothing, and writes resume within ten seconds.
+- *Effort:* about 3 days for backfill and stale-feed detection, 2 to 3 weeks for standby and failover.
 
 ### Backups and corruption handling
 
-*Why not now:* `kill -9` is the failure the task tests, and it is covered. Disk faults and damaged files need fault injection to test properly, which did not fit the day. The two behaviours below are listed under [Known limits](#11-known-limits).
+*Why not now:* `kill -9` is the failure the task tests, and it is covered. Disk faults and damaged files need fault injection to test properly, which did not fit the day. The first three steps close cases listed under known limits.
 
-1. **Fail-stop on a failed write.** A commit error is returned to the waiting request (500, not 200) and the store refuses further writes, so memory can never run ahead of the disk. The supervisor restarts the engine from what is durable.
-2. **Refuse a damaged log.** Only a torn record at the very end is cut off. If valid records follow a bad one, the engine does not start: it reports the offset and the bytes at risk, and continues only with an explicit `--repair`, which first moves the file aside.
-3. **Snapshots and log shipping.** Compaction already writes a complete, compact copy of the state. On a schedule that copy goes to object storage, and the log records since then are shipped after it, which gives restore to a point in time.
-4. **A `restore` command and a regular restore drill.** A backup that has never been restored is not a backup.
+*Goal:* acknowledged data is never lost silently, the loss of a disk or a machine is survivable, and restore is something that is practised.
+
+1. **Fail-stop on a failed write.** A commit error travels back to the waiting request, which gets a 500 instead of a 200. The store then refuses further writes and the health check fails, so the supervisor restarts the engine from what is durable. A partly written record is cut back to the last good offset.
+2. **Remove the known trigger.** A price above a sane bound is a 400 at `/eval/ticks`, and an indicator value that is not finite counts as missing. Today a price near 1e308 can make an alert impossible to encode.
+3. **Strict replay.** A torn record at the very end is cut off, with the number of bytes logged. A bad record with valid records after it stops the start, with the offset and the count of records at risk. An explicit `--repair` first moves the file aside and then keeps every record whose checksum holds.
+4. **Segmented log.** The single file becomes fixed-size segments. Sealed segments never change, so they can be uploaded once and compacted one at a time.
+5. **Backups.** A daily snapshot (compaction already writes a complete copy of the state) plus sealed segments as they close go to object storage, encrypted, with checksums and a manifest, kept for 30 days. Together they give restore to a point in time.
+6. **Tools.** `alertengine restore --from <bucket> [--at <time>]` rebuilds a data directory; `alertengine verify` checks every checksum of a log offline.
+7. **Restore drill.** A weekly job restores the latest backup into a scratch engine, compares counts of rules and alerts, and runs the evals against it.
+8. **Disk-space guard.** Below a free-space threshold the engine refuses new rules and keeps storing alerts, and says so in `/status`.
+
+- *Tested by:* a file wrapper in the storage tests that fails the Nth write, writes short or fails the sync; the corruption cases from the review (a flipped byte, truncation at any offset, appended garbage, an empty file) as tests with the expected outcome each; a backup and restore round trip.
+- *Done when:* every corruption case is either recovered completely or refused loudly, and the restore drill passes.
+- *Effort:* about 3 days for steps 1 to 3, about a week and a half for the rest.
 
 ### Bounded state
 
-*Why not now:* holding everything in memory is what makes reads and ticks fast, and the evals stay far below the size where it hurts. The per-user cap makes the bound explicit for now.
+*Why not now:* holding everything in memory is what makes reads and ticks fast, and the evals stay far below the size where it hurts. The per-user alert cap makes the bound explicit for now.
 
-1. **Pagination by default.** `GET /alerts` gets a default page size and a cursor. The total order that already exists (detection time, tick time, id) is the cursor, so paging is stable across restarts.
-2. **Retention per tenant,** by age as well as by count. The trimming code is already there; it gains a time rule and a setting.
-3. **Alerts leave memory.** Rules, trigger bits and symbol state are small and stay in memory, because the tick path needs them. Alerts are only ever appended and read: memory keeps an index of recent alerts pointing into the log, and older ones move to segment files and then to cold storage or an analytical database.
-4. **A memory budget.** `/status` already reports the heap; a configured budget turns it into back-pressure (shorter retention first, then refusing new rules) instead of an out-of-memory kill.
+*Goal:* memory depends on the number of rules and symbols, not on how many alerts were ever stored, and every read is bounded.
+
+1. **Pagination.** `GET /alerts` takes `limit` and `cursor` and returns `next_cursor`, with a default page of 1,000. The total order that already exists (detection time, tick time, id) is the cursor, so pages are stable across restarts. `since` keeps working.
+2. **Retention.** Per tenant, by age (90 days by default) as well as by count. The trimming code is already there; it gains the time rule and runs in the background in batches, off the tick path.
+3. **Hot and cold alerts.** Rules, trigger bits and symbol state are small and stay in memory, because the tick path needs them. For alerts, memory keeps only an index of each user's recent ones (times, id, position in the log); the body is read from the log segment at that position and the operating system's page cache does the caching. That takes an alert from about 450 bytes of memory to a few dozen.
+4. **Duplicates stay impossible.** What prevents a repeat is the trigger bit, which stays in memory, not the list of alerts. Alerts can therefore leave memory without weakening "one firing, one alert".
+5. **Archive.** Segments older than the retention period are written per tenant and day to compressed files in object storage, or loaded into an analytical database; old alerts are then served by an export job instead of the live API.
+6. **Memory budget.** A configured budget, compared with the heap the engine already reports in `/status`: at 80% the hot index shrinks, at 90% new rules are refused. That replaces an out-of-memory kill with back-pressure.
+
+- *Tested by:* the storm scenario of the load test with a ceiling on memory; a property test that the pages of a listing, joined, equal the full list, also across a restart; retention under a fake clock.
+- *Done when:* ten million stored alerts fit in under 1 GB of memory and every listing is paged.
+- *Effort:* about 2 days for steps 1 and 2, about 2 weeks for the rest.
 
 ### Order of work
 
-1. Authentication, quotas and rate limits: nothing else is safe to expose without them.
-2. Fail-stop writes and refusing a damaged log: small changes that close the two silent-failure cases.
-3. Pagination and retention: small, and they remove the memory risk for most tenants.
-4. Webhook delivery through the outbox.
-5. Gap backfill on reconnect.
-6. Snapshots to object storage, with the restore drill.
-7. Warm standby and failover, which reuses the log shipping from step 6.
+| Phase | What | Why this order | Rough effort |
+|-------|------|----------------|--------------|
+| 1. Safe to expose | Authentication, quotas and rate limits; fail-stop writes and strict replay; pagination and retention | Nothing else is safe on a public address without them, and the two silent-failure cases are small to close | 1.5 weeks |
+| 2. A product | Webhook delivery through the outbox; gap backfill and stale-feed detection | Alerts that are pushed, and none missed for good after a restart | 2 weeks |
+| 3. Survive a lost machine | Segmented log, backups, restore tools and drill; hot and cold alerts | Needs the segments; removes the memory ceiling | 3 weeks |
+| 4. No downtime | Standby by log shipping, lease and failover, deploys without downtime; email and push; archive | Reuses the segments and shipping of phase 3 | 3 to 4 weeks |
+
+Each phase leaves a system that can run on its own, and each step is checked the way the engine was: an independent reference, a randomised test and a `kill -9` loop.
