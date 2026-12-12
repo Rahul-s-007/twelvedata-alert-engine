@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"alertengine/app/apierr"
 	"alertengine/app/condition"
@@ -75,11 +76,11 @@ func (s *Service) Create(userID string, body []byte) (*Rule, error) {
 	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, apierr.New(apierr.Invalid, "body is not valid JSON: %s", jsonReason(err))
 	}
-	rule := &Rule{UserID: userID, Condition: in.Condition, CreatedAt: time.Now().UTC()}
+	rule := &Rule{UserID: userID, Condition: in.Condition, CreatedAt: time.Now().UTC().Truncate(time.Millisecond)}
 	if in.Name != nil {
 		rule.Name = strings.TrimSpace(*in.Name)
 	}
-	if len(rule.Name) > maxNameLen {
+	if utf8.RuneCountInString(rule.Name) > maxNameLen {
 		return nil, apierr.New(apierr.Invalid, "name: longer than %d characters", maxNameLen)
 	}
 	symbols, err := parseSymbols(in.Symbols)
@@ -172,7 +173,7 @@ func parseSymbols(raw json.RawMessage) ([]string, error) {
 		switch {
 		case sym == "":
 			return nil, apierr.New(apierr.Invalid, "symbols[%d]: empty symbol", i)
-		case len(sym) > maxSymbolLen:
+		case utf8.RuneCountInString(sym) > maxSymbolLen:
 			return nil, apierr.New(apierr.Invalid, "symbols[%d]: longer than %d characters", i, maxSymbolLen)
 		case strings.ContainsAny(sym, ", \t\n"):
 			return nil, apierr.New(apierr.Invalid, "symbols[%d]: %q contains a comma or space; give one symbol per array element", i, sym)
