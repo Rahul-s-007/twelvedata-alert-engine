@@ -1,0 +1,223 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1290 800" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">Alert engine architecture</title>
+  <desc id="d">Ticks arrive from the Twelve Data WebSocket feed or from POST /eval/ticks, are routed by symbol to a shard goroutine, checked against the rules bound to that symbol, and the resulting alerts are committed to an append-only store together with the state that produced them. Daily rules are evaluated by a separate engine that reads from the Twelve Data REST API through a credit-limited client.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f5f6f8; stroke: #c4cad3; stroke-width: 1.2; }
+    .ext { fill: none; stroke: #8a94a3; stroke-width: 1.2; stroke-dasharray: 5 4; }
+    .hot { fill: #e9f0ff; stroke: #6f97e8; stroke-width: 1.4; }
+    .inner { fill: #ffffff; stroke: #6f97e8; stroke-width: 1; }
+    .dur { fill: #eaf7ee; stroke: #5fae7d; stroke-width: 1.4; }
+    .h { font-size: 14px; font-weight: 650; fill: #18202b; }
+    .p { font-size: 11.5px; fill: #3d4756; }
+    .m { font-size: 11px; fill: #5f6a79; }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #3d4756; }
+    .lbl { font-size: 11px; fill: #18202b; font-weight: 550; }
+    .line { fill: none; stroke: #55606f; stroke-width: 1.4; }
+    .head { fill: #55606f; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1217; }
+      .box { fill: #171c24; stroke: #364354; }
+      .ext { stroke: #6d7a8c; }
+      .hot { fill: #13213c; stroke: #4c78d0; }
+      .inner { fill: #0f1217; stroke: #4c78d0; }
+      .dur { fill: #11261a; stroke: #3f8f5d; }
+      .h { fill: #e8ecf2; }
+      .p, .code { fill: #c3cbd6; }
+      .m { fill: #96a2b2; }
+      .lbl { fill: #e8ecf2; }
+      .line { stroke: #9aa6b5; }
+      .head { fill: #9aa6b5; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="1290" height="800"/>
+
+  <!-- outside world -->
+  <rect class="ext" x="24" y="76" width="170" height="104" rx="8"/>
+  <text class="h" x="40" y="102">Clients</text>
+  <text class="p" x="40" y="124">organisers' script</text>
+  <text class="p" x="40" y="142">web UI at /</text>
+  <text class="p" x="40" y="160">curl</text>
+
+  <rect class="ext" x="24" y="356" width="170" height="78" rx="8"/>
+  <text class="h" x="40" y="382">Twelve Data</text>
+  <text class="p" x="40" y="402">WebSocket price stream</text>
+  <text class="m" x="40" y="420">no credits</text>
+
+  <rect class="ext" x="24" y="636" width="170" height="78" rx="8"/>
+  <text class="h" x="40" y="662">Twelve Data</text>
+  <text class="p" x="40" y="682">REST API</text>
+  <text class="m" x="40" y="700">credits per minute</text>
+
+  <!-- edge of the process -->
+  <rect class="box" x="250" y="56" width="210" height="196" rx="8"/>
+  <text class="h" x="266" y="82">HTTP API</text>
+  <text class="m" x="266" y="99">app/httpapi · gin</text>
+  <text class="code" x="266" y="124">/users/{id}/rules</text>
+  <text class="code" x="266" y="142">/users/{id}/alerts</text>
+  <text class="code" x="266" y="160">…/rules/{id}/backtest</text>
+  <text class="code" x="266" y="178">/eval/ticks  (Bearer)</text>
+  <text class="code" x="266" y="196">/status /healthz</text>
+  <text class="code" x="266" y="214">/openapi.json  /</text>
+  <text class="m" x="266" y="238">recovery, access log, CORS</text>
+
+  <rect class="box" x="250" y="350" width="210" height="90" rx="8"/>
+  <text class="h" x="266" y="376">Price feed</text>
+  <text class="m" x="266" y="393">app/market/feed.go</text>
+  <text class="p" x="266" y="413">one socket, heartbeat,</text>
+  <text class="p" x="266" y="429">resubscribes after reconnect</text>
+
+  <rect class="box" x="250" y="610" width="210" height="130" rx="8"/>
+  <text class="h" x="266" y="636">API client</text>
+  <text class="m" x="266" y="653">app/market/client.go</text>
+  <text class="p" x="266" y="675">credit limiter per minute</text>
+  <text class="p" x="266" y="692">cache + single-flight</text>
+  <text class="p" x="266" y="709">429: wait for next minute</text>
+  <text class="p" x="266" y="726">a fifth kept for backtests</text>
+
+  <!-- rules -->
+  <rect class="box" x="560" y="56" width="380" height="104" rx="8"/>
+  <text class="h" x="576" y="82">Rules</text>
+  <text class="m" x="622" y="82">app/rule · app/condition · app/indicator</text>
+  <text class="p" x="576" y="106">validate the body, compile the condition tree</text>
+  <text class="p" x="576" y="124">price-only and intraday indicators → stream rule</text>
+  <text class="p" x="576" y="142">1day indicators, fundamentals, news → daily rule</text>
+
+  <!-- stream engine -->
+  <rect class="hot" x="560" y="215" width="380" height="345" rx="8"/>
+  <text class="h" x="576" y="241">Stream engine</text>
+  <text class="m" x="694" y="241">app/stream</text>
+  <rect class="inner" x="575" y="252" width="350" height="30" rx="5"/>
+  <text class="p" x="750" y="271" text-anchor="middle">route: hash(symbol) mod N, one queue per shard</text>
+
+  <g>
+    <rect class="inner" x="575" y="298" width="110" height="160" rx="5"/>
+    <text class="lbl" x="586" y="318">shard 0</text>
+    <text class="m" x="586" y="336">one goroutine,</text>
+    <text class="m" x="586" y="351">no locks</text>
+    <text class="p" x="586" y="375">per symbol:</text>
+    <text class="p" x="586" y="392">last price</text>
+    <text class="p" x="586" y="409">open candles</text>
+    <text class="p" x="586" y="426">indicator slots</text>
+    <text class="p" x="586" y="443">rule bindings</text>
+  </g>
+  <g>
+    <rect class="inner" x="695" y="298" width="110" height="160" rx="5"/>
+    <text class="lbl" x="706" y="318">shard 1</text>
+    <text class="m" x="706" y="336">one goroutine,</text>
+    <text class="m" x="706" y="351">no locks</text>
+    <text class="p" x="706" y="375">per symbol:</text>
+    <text class="p" x="706" y="392">last price</text>
+    <text class="p" x="706" y="409">open candles</text>
+    <text class="p" x="706" y="426">indicator slots</text>
+    <text class="p" x="706" y="443">rule bindings</text>
+  </g>
+  <g>
+    <rect class="inner" x="815" y="298" width="110" height="160" rx="5"/>
+    <text class="lbl" x="826" y="318">shard N-1</text>
+    <text class="m" x="826" y="336">one goroutine,</text>
+    <text class="m" x="826" y="351">no locks</text>
+    <text class="p" x="826" y="375">per symbol:</text>
+    <text class="p" x="826" y="392">last price</text>
+    <text class="p" x="826" y="409">open candles</text>
+    <text class="p" x="826" y="426">indicator slots</text>
+    <text class="p" x="826" y="443">rule bindings</text>
+  </g>
+  <text class="p" x="576" y="482">onTick: walk the bindings of the tick's symbol;</text>
+  <text class="p" x="576" y="499">a condition that turns true fires once</text>
+  <text class="p" x="576" y="523">changeset = alerts + trigger bits + symbol state</text>
+  <text class="m" x="576" y="543">events queued meanwhile are committed together</text>
+
+  <!-- daily engine -->
+  <rect class="box" x="560" y="610" width="380" height="140" rx="8"/>
+  <text class="h" x="576" y="636">Daily engine</text>
+  <text class="m" x="684" y="636">app/daily</text>
+  <text class="p" x="576" y="660">worker wakes each symbol at its daily close</text>
+  <text class="p" x="576" y="678">1day indicators, fundamentals, earnings, news</text>
+  <text class="p" x="576" y="696">cost follows distinct data, not rules or users</text>
+  <text class="p" x="576" y="720">backtest: the same evaluation over history</text>
+  <text class="m" x="576" y="738">(price-only rules replay daily closes)</text>
+
+  <!-- alerts, store, disk -->
+  <rect class="dur" x="1030" y="215" width="220" height="150" rx="8"/>
+  <text class="h" x="1046" y="241">Alerts</text>
+  <text class="m" x="1104" y="241">app/alert</text>
+  <text class="p" x="1046" y="266">Commit(alerts, state ops)</text>
+  <text class="p" x="1046" y="284">id = hash(rule, symbol, cause)</text>
+  <text class="p" x="1046" y="302">same id twice is dropped</text>
+  <text class="p" x="1046" y="326">per-user index: detection</text>
+  <text class="p" x="1046" y="343">time + the stored JSON</text>
+
+  <rect class="dur" x="1030" y="440" width="220" height="170" rx="8"/>
+  <text class="h" x="1046" y="466">Store</text>
+  <text class="m" x="1098" y="466">app/storage</text>
+  <text class="p" x="1046" y="491">append-only log of batches</text>
+  <text class="p" x="1046" y="509">CRC-32C on every batch</text>
+  <text class="p" x="1046" y="527">a batch is all or nothing</text>
+  <text class="p" x="1046" y="551">group commit: writers that</text>
+  <text class="p" x="1046" y="568">arrive together share an fsync</text>
+  <text class="p" x="1046" y="592">compacts when mostly garbage</text>
+
+  <rect class="dur" x="1030" y="680" width="220" height="74" rx="8"/>
+  <text class="h" x="1046" y="706">data/engine.log</text>
+  <text class="p" x="1046" y="726">start: replay, cut a torn tail,</text>
+  <text class="p" x="1046" y="743">rebuild rules, state, triggers</text>
+
+  <!-- arrows -->
+  <path class="line" marker-end="url(#a)" d="M194 128 H248"/>
+  <text class="lbl" x="221" y="120" text-anchor="middle">HTTPS</text>
+
+  <path class="line" marker-end="url(#a)" d="M460 90 H558"/>
+  <text class="lbl" x="509" y="82" text-anchor="middle">create, delete</text>
+
+  <path class="line" marker-end="url(#a)" d="M640 160 V213"/>
+  <text class="lbl" x="650" y="192">bind rule to each of its symbols</text>
+
+  <path class="line" marker-end="url(#a)" d="M940 132 H978 V690 H942"/>
+  <text class="lbl" x="970" y="586" text-anchor="middle" transform="rotate(-90 970 586)">daily rules</text>
+
+  <path class="line" marker-end="url(#a)" d="M460 204 H500 V262 H573"/>
+  <text class="lbl" x="466" y="196">POST /eval/ticks</text>
+
+  <path class="line" marker-end="url(#a)" d="M194 395 H248"/>
+  <text class="lbl" x="221" y="387" text-anchor="middle">ticks</text>
+
+  <path class="line" marker-end="url(#a)" d="M460 395 H530 V274 H573"/>
+  <text class="lbl" x="466" y="387">live ticks</text>
+
+  <path class="line" marker-end="url(#a)" d="M560 520 H510 V650 H462"/>
+  <text class="lbl" x="502" y="566" text-anchor="end">candle history</text>
+  <text class="m" x="502" y="581" text-anchor="end">to warm indicators</text>
+
+  <path class="line" marker-end="url(#a)" d="M560 700 H462"/>
+  <text class="lbl" x="511" y="692" text-anchor="middle">daily data</text>
+
+  <path class="line" marker-end="url(#a)" d="M250 675 H196"/>
+  <text class="lbl" x="223" y="667" text-anchor="middle">REST</text>
+
+  <path class="line" marker-end="url(#a)" d="M940 290 H1028"/>
+  <text class="lbl" x="1022" y="282" text-anchor="end">commit</text>
+
+  <path class="line" marker-end="url(#a)" d="M940 730 H1004 V345 H1028"/>
+  <text class="lbl" x="1010" y="408">commit</text>
+
+  <path class="line" marker-end="url(#a)" d="M1140 365 V438"/>
+  <text class="lbl" x="1150" y="398">one batch:</text>
+  <text class="m" x="1150" y="413">alerts + state</text>
+
+  <path class="line" marker-end="url(#a)" d="M940 78 H1270 V525 H1252"/>
+  <text class="lbl" x="1130" y="70" text-anchor="end">on disk before it is visible</text>
+
+  <path class="line" marker-end="url(#a)" d="M1140 610 V678"/>
+  <text class="lbl" x="1150" y="649">append, fsync</text>
+
+  <path class="line" marker-end="url(#a)" d="M355 56 V28 H1140 V213"/>
+  <text class="lbl" x="700" y="20" text-anchor="middle">GET alerts: the stored JSON is served as it is, nothing is decoded</text>
+
+  <text class="m" x="24" y="786">Dashed boxes are outside the process. Blue is the hot path of a tick; green is everything that must survive kill -9.</text>
+</svg>

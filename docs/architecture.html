@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alert engine: architecture</title>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f5f6f8; --line: #d5dae1; --text: #18202b; --muted: #5f6a79;
+    --blue: #2f62c9; --blue-bg: #e9f0ff; --green: #2f7d4f; --green-bg: #eaf7ee; --code: #eef0f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1217; --panel: #171c24; --line: #2c3746; --text: #e8ecf2; --muted: #96a2b2;
+      --blue: #7da5f5; --blue-bg: #13213c; --green: #6cc08b; --green-bg: #11261a; --code: #1c232d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 48px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 6px; }
+  p { margin: 0 0 12px; max-width: 76ch; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 70ch; }
+  a { color: var(--blue); }
+  code { font: 13.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code);
+    padding: 1px 5px; border-radius: 4px; }
+  nav { margin: 20px 0 0; font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  figure { margin: 28px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+  figure img { display: block; width: 100%; min-width: 900px; height: auto; }
+  figcaption { font-size: 13.5px; color: var(--muted); padding: 8px 4px 0; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 16px 0; max-width: 80ch; }
+  ol.steps li { counter-increment: s; position: relative; padding: 0 0 14px 44px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 28px; height: 28px;
+    border-radius: 50%; background: var(--blue-bg); color: var(--blue); font-weight: 650; font-size: 14px;
+    display: grid; place-items: center; }
+  ol.steps.green li::before { background: var(--green-bg); color: var(--green); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0 16px; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+  th { font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card b { display: block; font-size: 22px; line-height: 1.2; }
+  .card span { font-size: 13.5px; color: var(--muted); }
+  .note { background: var(--panel); border-left: 3px solid var(--blue); padding: 10px 14px; border-radius: 0 8px 8px 0;
+    margin: 14px 0; max-width: 80ch; font-size: 15px; }
+  footer { margin-top: 56px; font-size: 13.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Alert engine: architecture</h1>
+<p class="lede">How a price tick becomes an alert, why the same firing can never produce two alerts, and what the engine keeps so that <code>kill -9</code> changes nothing.</p>
+<nav>
+  <a href="#picture">The picture</a>
+  <a href="#tick">Life of a tick</a>
+  <a href="#rule">Life of a rule</a>
+  <a href="#parts">The parts</a>
+  <a href="#once">One firing, one alert</a>
+  <a href="#threads">Who owns what</a>
+  <a href="#daily">Daily rules and credits</a>
+  <a href="#limits">Measured limits</a>
+  <a href="#extend">Extending it</a>
+</nav>
+
+<h2 id="picture">The picture</h2>
+<p>One Go process. Two ways in for prices (the Twelve Data WebSocket and <code>POST /eval/ticks</code>), one way in for rules (the HTTP API), and one file on disk that holds everything worth keeping.</p>
+<figure>
+  <img src="architecture.svg" alt="Architecture diagram: clients and Twelve Data on the left; the HTTP API, price feed and API client; the rule service, the sharded stream engine and the daily engine in the middle; alerts, the store and the log file on the right.">
+  <figcaption>The diagram on its own: <a href="architecture.svg">architecture.svg</a>.</figcaption>
+</figure>
+
+<h2 id="tick">Life of a tick</h2>
+<p>A tick from the live feed and a tick from <code>POST /eval/ticks</code> take the same road. The only difference is at the end: the HTTP request waits until its ticks are on disk before it answers.</p>
+<ol class="steps">
+  <li><b>Arrive.</b> The price feed reads a message from its one WebSocket, or the controller parses a batch. A batch is checked first: if any tick is older than the previous tick of its symbol, the whole request is refused with 400 and nothing is applied.</li>
+  <li><b>Route.</b> A hash of the symbol picks a shard. A symbol always lands on the same shard, so its ticks stay in order without any locking.</li>
+  <li><b>Update the symbol.</b> The shard's goroutine owns the symbol's state: last price, tick number, the open candle of each interval, and the indicators that some rule on this symbol uses. A tick that starts a new minute closes the previous candle, and each indicator takes that one closed candle as a single step. No history is re-read.</li>
+  <li><b>Check the rules bound to this symbol.</b> Rules were bound to the symbol when they were created, so there is nothing to search. Each binding holds a compiled condition and one bit: was the condition true last time. Only a change from false to true fires. Ten rules that use the same indicator read one shared value.</li>
+  <li><b>Collect a changeset.</b> The alerts that fired, the trigger bits that changed and the symbol's new state are gathered. Events that queued up while the shard was busy are handled in the same pass.</li>
+  <li><b>Commit once.</b> The changeset becomes one checksummed record in the log. Shards that commit at the same moment share a single disk sync.</li>
+  <li><b>Show.</b> Only after the record is on disk are the alerts added to the per-user index, and only then does <code>/eval/ticks</code> answer <code>{"accepted": N}</code>. <code>GET /users/{id}/alerts</code> serves the stored JSON as it is.</li>
+</ol>
+
+<h2 id="rule">Life of a rule</h2>
+<ol class="steps green">
+  <li><b>Validate.</b> The body is checked against the catalogue of operands, operators, indicator names and their Twelve Data parameters. A wrong body gets a 400 that says which field is wrong and why.</li>
+  <li><b>Compile.</b> The condition becomes a tree of comparisons. The tree decides the rule's kind: price and intraday indicators make a <b>stream rule</b>; daily indicators, fundamentals, earnings and news make a <b>daily rule</b>.</li>
+  <li><b>Write, then show.</b> The rule goes to disk first. Then, in one short step, it becomes visible to the API and is handed to the engines, so a delete can never overtake the create it follows.</li>
+  <li><b>Bind.</b> A stream rule is bound on the shard of each of its symbols, queued behind the ticks already accepted: a tick sees exactly the rules that existed when it arrived. A live symbol is subscribed on the feed and its indicators are warmed from 1,500 candles of history. A daily rule is scheduled for its symbol's next daily close.</li>
+  <li><b>First look.</b> A new rule's first evaluation ignores previous values, so it cannot "cross" on the first tick it sees. A rule restored after a restart carries on where it was.</li>
+</ol>
+
+<h2 id="parts">The parts</h2>
+<table>
+  <tr><th>Package</th><th>What it does</th><th>Worth knowing</th></tr>
+  <tr><td><code>app/httpapi</code></td><td>Router, middleware, OpenAPI document, the web UI</td><td><code>gin.New()</code> with explicit recovery, access log and CORS</td></tr>
+  <tr><td><code>app/rule</code></td><td>Create, list, delete rules; tell the engines</td><td>Controller, service, repository; engines subscribe as observers</td></tr>
+  <tr><td><code>app/condition</code></td><td>Parse and compile conditions; evaluate them</td><td>Adding an operator or operand is one entry in the catalogue</td></tr>
+  <tr><td><code>app/indicator</code></td><td>Incremental indicators (SMA, EMA, RSI, MACD, Bollinger and more)</td><td>One <code>Push</code> per closed candle; state is saved and restored</td></tr>
+  <tr><td><code>app/stream</code></td><td>The tick path: shards, symbol state, bindings, <code>/eval/ticks</code></td><td>Single writer per shard; no locks on the hot path</td></tr>
+  <tr><td><code>app/daily</code></td><td>Daily rules, fundamentals, earnings, news, backtests</td><td>Sleeps per symbol until its exchange's next close</td></tr>
+  <tr><td><code>app/market</code></td><td>Everything that talks to Twelve Data</td><td>Credit limiter, cache, single-flight, 429 handling, the WebSocket</td></tr>
+  <tr><td><code>app/alert</code></td><td>Alert ids, the atomic commit, the read API</td><td>Each alert is held once, as its stored JSON</td></tr>
+  <tr><td><code>app/storage</code></td><td>Append-only log with checksums, group commit, compaction</td><td>Standard library only; a batch is all or nothing</td></tr>
+  <tr><td><code>internal/loadtest</code></td><td>Stress scenarios with an independent reference</td><td><a href="LOADTEST.md">LOADTEST.md</a></td></tr>
+</table>
+
+<h2 id="once">One firing, one alert</h2>
+<p>Three layers, each enough on its own for most failures, together enough for all of them.</p>
+<ol class="steps green">
+  <li><b>Edge trigger.</b> One bit per rule and symbol. An alert is produced only when the condition goes from false to true. While it stays true nothing more fires; when it turns false the bit is cleared and the rule is armed again.</li>
+  <li><b>Atomic commit.</b> The alert, the trigger bit that suppresses its repeat and the symbol state that produced it are one record with one checksum. After a crash either all of it is there or none of it. There is no moment in which an alert is stored but the engine has forgotten that the rule already fired, or the other way round.</li>
+  <li><b>Deterministic ids.</b> An alert's id is a hash of the rule, the symbol and the cause: the symbol's tick number and time, a candle's date, or a news item's id. The same firing always has the same id, and storing an id twice is a no-op.</li>
+</ol>
+<div class="note"><b>Restart.</b> The log is replayed, a record torn by the kill is cut off, and rules, trigger bits, candles and indicator state come back as they were. A crossing still sees the tick from before the restart. Live symbols are warmed again from history, because ticks were missed while the process was down. The load test kills the engine five times in the middle of ingestion and then compares every user's alerts with a reference: exact.</div>
+
+<h2 id="threads">Who owns what</h2>
+<table>
+  <tr><th>State</th><th>Owner</th><th>How others reach it</th></tr>
+  <tr><td>Symbol state, bindings, trigger bits</td><td>The shard goroutine of that symbol</td><td>Only by sending the shard an event; never shared</td></tr>
+  <tr><td>Order of <code>/eval/ticks</code> batches</td><td>One mutex in the stream service</td><td>Held to check a batch and queue it; never while waiting for the disk</td></tr>
+  <tr><td>Rules by user</td><td>Rule repository, read-write lock</td><td>Reads are lock-shared; a create writes to disk before taking the lock</td></tr>
+  <tr><td>Alerts by user</td><td>Alert repository, read-write lock</td><td>A commit writes to disk with no lock held, then indexes</td></tr>
+  <tr><td>The log file</td><td>The store</td><td><code>Apply</code> returns when the batch is on disk; writers that arrive together share one sync</td></tr>
+  <tr><td>API credits</td><td>The limiter in the API client</td><td>Every call to Twelve Data goes through it</td></tr>
+</table>
+<p>The rule that came out of the load test: <b>no lock is held across a disk sync</b>. Three were, and they capped the engine at about 250 writes per second. Releasing them let the store's group commit do its job.</p>
+
+<h2 id="daily">Daily rules and credits</h2>
+<p>Daily data is not a stream, so it has its own engine. A worker keeps one timer per symbol, set to the next close of that symbol's exchange (UTC midnight for crypto and forex). When it fires, the engine asks the API client for the day's candle and for each distinct indicator or field that some rule on the symbol needs, evaluates every daily rule on that symbol, commits the alerts, and goes back to sleep. If the candle is not there yet it looks again after 15 minutes, backing off to 2 hours.</p>
+<p>All traffic to Twelve Data passes through one client with a limiter on the wall-clock minute, a cache, and single-flight so that identical requests share one call. A 429 marks the minute as spent and the call waits for the next one. A fifth of the budget is reserved for backtests, so background work cannot starve a user. Cost follows distinct data, not rules or users: 30 users with rules on the same 40 symbols cost the same as one user.</p>
+
+<h2 id="limits">Measured limits</h2>
+<p>From the load test on a 10-core laptop with disk sync on. Every figure comes with an exact match between the engine's alerts and the reference.</p>
+<div class="cards">
+  <div class="card"><b>1.19 M ticks/s</b><span>batch ingest over 20,000 rules</span></div>
+  <div class="card"><b>677,000 alerts/s</b><span>alert storm, a million alerts stored</span></div>
+  <div class="card"><b>6,655 rules/s</b><span>created over 64 connections, each durable</span></div>
+  <div class="card"><b>168,000 ticks/s</b><span>live WebSocket path, nothing dropped</span></div>
+  <div class="card"><b>p99 7.4 ms</b><span>reads while 570,000 ticks/s are written</span></div>
+  <div class="card"><b>5 of 5</b><span><code>kill -9</code> mid-ingest: nothing lost or repeated</span></div>
+</div>
+<table>
+  <tr><th>Where it bends</th><th>Measured</th><th>Next step</th></tr>
+  <tr><td>Many rules on one symbol</td><td class="num">20,000 rules: 0.7 ms per tick</td><td>Index price-against-constant rules by level, so a tick looks only at levels it passed</td></tr>
+  <tr><td>Memory grows with stored alerts</td><td class="num">about 1.1 GB per million</td><td>Keep alert bodies on disk, the 48-byte index in memory</td></tr>
+  <tr><td>Restart time grows with the store</td><td class="num">0.12 s at demo size, 4.8 s at 1.46 M alerts</td><td>Snapshot, or the change above</td></tr>
+  <tr><td>One commit is one disk sync</td><td class="num">about 4 ms on this disk</td><td>Already shared between writers; faster on Linux <code>fdatasync</code></td></tr>
+</table>
+<p>The full report, with the first run, the profiles and what was fixed, is in <a href="LOADTEST.md">LOADTEST.md</a>.</p>
+
+<h2 id="extend">Extending it</h2>
+<table>
+  <tr><th>To add</th><th>Change</th></tr>
+  <tr><td>A stream indicator</td><td>One <code>Definition</code> in <code>app/indicator/definitions.go</code>: its parameters under Twelve Data's names, its outputs, and the step it takes for a closed candle.</td></tr>
+  <tr><td>An operator</td><td>One entry in the registry in <code>app/condition/operator.go</code>.</td></tr>
+  <tr><td>A kind of operand</td><td>A type and a parser in <code>app/condition/operand.go</code>; the engine that can supply its value resolves it (a sample on the symbol for stream data, a lookup in <code>app/daily</code> for daily data).</td></tr>
+  <tr><td>A data source</td><td>A method on <code>app/market.Client</code>; the limiter, the cache and the retries come with it.</td></tr>
+  <tr><td>A way to deliver alerts</td><td>Subscribe where alerts become visible, after the commit in <code>app/alert</code>. The commit already guarantees each alert appears once.</td></tr>
+  <tr><td>A second process</td><td>The store is a single file behind four methods (<code>Apply</code>, <code>Write</code>, <code>Scan</code>, <code>Get</code>). Shards already partition by symbol, which is the natural key to split on.</td></tr>
+</table>
+
+<footer>Alert engine for the Twelve Data hackathon, backend track. This page describes the code as it is in this repository.</footer>
+</main>
+</body>
+</html>
