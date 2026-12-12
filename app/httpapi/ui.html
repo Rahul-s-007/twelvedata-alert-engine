@@ -1,1 +1,518 @@
-<!doctype html><title>Alert engine</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alert Engine</title>
+<style>
+:root {
+  --bg: #0d1117; --panel: #151b23; --panel2: #1c232d; --line: #2a323d; --text: #e6edf3; --dim: #8b98a8;
+  --accent: #4c9aff; --green: #3fb950; --red: #f85149; --amber: #d29922; --violet: #a371f7;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.brand { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
+.brand i { width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); display: inline-block; }
+.who { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+.who input { width: 150px; }
+.pills { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pill { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+.pill b { color: var(--text); font-weight: 600; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); margin-right: 6px; }
+.dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
+a { color: var(--accent); text-decoration: none; }
+main { display: grid; grid-template-columns: minmax(360px, 1.15fr) minmax(320px, 1fr) minmax(320px, 1fr); gap: 14px; padding: 14px 18px; height: calc(100vh - 53px); }
+@media (max-width: 1150px) { main { grid-template-columns: 1fr; height: auto; } section { max-height: none !important; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; }
+section > h2 { margin: 0; padding: 12px 14px; font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+section > h2 .count { background: var(--panel2); color: var(--text); border-radius: 999px; padding: 0 8px; font-size: 12px; }
+section > h2 .right { margin-left: auto; display: flex; gap: 8px; align-items: center; text-transform: none; letter-spacing: 0; }
+.body { padding: 12px 14px; overflow: auto; flex: 1; }
+input[type=text], input[type=number], select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+label.f { display: block; font-size: 12px; color: var(--dim); margin: 10px 0 4px; }
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; padding: 8px 16px; }
+.btn.primary:disabled { opacity: .5; cursor: default; }
+.btn.small { padding: 2px 8px; font-size: 12px; }
+.btn.danger:hover { border-color: var(--red); color: var(--red); }
+.btn.ghost { background: none; border-color: transparent; color: var(--dim); }
+.templates { display: flex; flex-wrap: wrap; gap: 6px; }
+.templates .btn { font-size: 12px; border-radius: 999px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px; }
+.chips input { border: none; background: none; flex: 1; min-width: 90px; padding: 2px 4px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; font-family: var(--mono); display: inline-flex; gap: 6px; align-items: center; }
+.chip button { all: unset; cursor: pointer; color: var(--dim); }
+.quick { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.quick button { all: unset; cursor: pointer; font: 11px var(--mono); color: var(--dim); border: 1px dashed var(--line); border-radius: 999px; padding: 0 7px; }
+.quick button:hover { color: var(--accent); border-color: var(--accent); }
+.group { border-left: 3px solid var(--accent); background: rgba(76,154,255,.05); border-radius: 0 8px 8px 0; padding: 8px 8px 8px 10px; margin: 6px 0; }
+.group.any { border-left-color: var(--violet); background: rgba(163,113,247,.06); }
+.group > .head { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { all: unset; cursor: pointer; padding: 1px 9px; font-size: 12px; }
+.seg button.on { background: var(--accent); color: #06121f; font-weight: 600; }
+.group.any .seg button.on { background: var(--violet); }
+.cmp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; margin: 4px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.operand { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.operand input[type=number] { width: 84px; }
+.operand input.path { width: 250px; font: 12px var(--mono); }
+.operand .p { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--dim); }
+.operand .p input { width: 54px; }
+.cmp > select.op { border-color: var(--accent); font-weight: 600; }
+.x { margin-left: auto; }
+.preview { margin-top: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.preview .say { font-size: 13px; margin-bottom: 6px; }
+.preview pre { margin: 0; font: 11.5px/1.4 var(--mono); color: var(--dim); white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow: auto; }
+.actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.msg { font-size: 13px; }
+.msg.err { color: var(--red); }
+.msg.ok { color: var(--green); }
+.badge { font-size: 11px; border-radius: 4px; padding: 0 6px; border: 1px solid; text-transform: uppercase; letter-spacing: .5px; }
+.badge.stream { color: var(--green); }
+.badge.daily { color: var(--amber); }
+.rule { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; background: var(--panel2); }
+.rule.new { animation: flash 1.6s ease-out; }
+.rule .top { display: flex; align-items: center; gap: 8px; }
+.rule .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule .cond { margin: 6px 0; font-size: 13px; }
+.rule .syms { display: flex; flex-wrap: wrap; gap: 4px; }
+.rule .foot { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--dim); }
+.rule .foot .sp { margin-left: auto; }
+.bt { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 8px; font-size: 12px; }
+.bt table { border-collapse: collapse; width: 100%; font-family: var(--mono); }
+.bt td { padding: 2px 6px 2px 0; vertical-align: top; }
+.kw { color: var(--dim); font-size: 11px; font-weight: 600; }
+.alert { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.alert.new { animation: flash 2.2s ease-out; }
+@keyframes flash { from { background: rgba(63,185,80,.28); } to { background: transparent; } }
+.alert .t { font: 12px var(--mono); color: var(--dim); }
+.alert .sym { font-family: var(--mono); font-weight: 700; color: var(--green); }
+.alert .rn { color: var(--text); }
+.alert .vals { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; }
+.val { font: 11px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.val b { color: var(--text); font-weight: 500; }
+.empty { color: var(--dim); text-align: center; padding: 28px 10px; }
+.mono { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><i></i> Alert Engine</div>
+  <div class="who">Trader <input id="user" type="text" spellcheck="false" title="Your user id. Rules and alerts are per user."></div>
+  <div class="pills">
+    <span class="pill" id="p-feed"><span class="dot"></span>feed</span>
+    <span class="pill" id="p-syms">streaming <b>–</b></span>
+    <span class="pill" id="p-credits" title="Twelve Data credits used in the current minute">credits <b>–</b></span>
+    <span class="pill" id="p-lat" title="Tick to stored alert, 99th percentile">p99 <b>–</b></span>
+    <a class="pill" href="/openapi.json" target="_blank">API</a>
+    <a class="pill" href="/status" target="_blank">status</a>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>New rule</h2>
+    <div class="body">
+      <div class="templates" id="templates"></div>
+      <label class="f">Name</label>
+      <input id="name" type="text" style="width:100%" placeholder="e.g. BTC oversold on 5 min">
+      <label class="f">Symbols <span style="opacity:.7">— the rule is checked for each one separately</span></label>
+      <div class="chips" id="chips"><input id="sym" type="text" spellcheck="false" placeholder="type a symbol, Enter to add"></div>
+      <div class="quick" id="quick"></div>
+      <label class="f">Alert me when</label>
+      <div id="builder"></div>
+      <div class="preview">
+        <div class="say" id="say"></div>
+        <pre id="json"></pre>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="create">Create rule</button>
+        <button class="btn ghost small" id="copy" title="Copy as a curl command">copy curl</button>
+        <span class="msg" id="msg"></span>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h2>Active rules <span class="count" id="rules-n">0</span></h2>
+    <div class="body" id="rules"></div>
+  </section>
+  <section>
+    <h2>Alerts <span class="count" id="alerts-n">0</span>
+      <span class="right">
+        <input id="filter" type="text" placeholder="filter symbol or rule" style="width:150px;font-size:12px">
+        <label style="font-size:12px;color:var(--dim)"><input type="checkbox" id="sound"> sound</label>
+      </span>
+    </h2>
+    <div class="body" id="alerts"></div>
+  </section>
+</main>
+<script>
+"use strict";
+// ---------- tiny DOM helper: text always goes through text nodes ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+}
+const $ = id => document.getElementById(id);
+
+// ---------- catalogue ----------
+const INTERVALS = ["1min", "5min", "15min", "30min", "1h", "1day"];
+const OPS = { gt: ">", gte: "≥", lt: "<", lte: "≤", crosses_above: "crosses above", crosses_below: "crosses below" };
+const IND = {
+  sma: { params: { time_period: 20 } },
+  ema: { params: { time_period: 20 } },
+  rsi: { params: { time_period: 14 } },
+  roc: { params: { time_period: 10 } },
+  bbands: { params: { time_period: 20, sd: 2 }, outputs: ["middle_band", "upper_band", "lower_band"] },
+  macd: { params: { fast_period: 12, slow_period: 26, signal_period: 9 }, outputs: ["macd", "macd_signal", "macd_hist"] },
+};
+const FIELDS = [
+  "statistics.valuations_metrics.trailing_pe", "statistics.valuations_metrics.forward_pe",
+  "statistics.valuations_metrics.market_capitalization", "statistics.valuations_metrics.price_to_book_mrq",
+  "statistics.financials.profit_margin", "statistics.financials.return_on_equity_ttm",
+  "statistics.stock_price_summary.fifty_two_week_high", "statistics.stock_price_summary.fifty_two_week_low",
+  "earnings.earnings.0.surprise_prc", "earnings.earnings.0.eps_actual", "earnings.earnings.0.eps_estimate",
+  "income_statement.income_statement.0.sales", "income_statement.income_statement.0.net_income",
+];
+const QUICK = ["AAPL", "MSFT", "NVDA", "TSLA", "SPY", "BTC/USD", "ETH/USD", "EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD"];
+
+const price = () => ({ kind: "price" });
+const value = v => ({ kind: "value", value: v });
+const ind = (name, interval, over = {}, output) => ({ kind: "indicator", name, interval, params: { ...IND[name].params, ...over }, output: output || (IND[name].outputs || [])[0] });
+const field = path => ({ kind: "field", path });
+const news = () => ({ kind: "news", lookback_hours: 0 });
+const cmp = (left, op, right) => ({ type: "cmp", left, op, right });
+const group = (mode, children) => ({ type: "group", mode, children });
+
+const TEMPLATES = [
+  { label: "Price level", name: "Price breaks level", symbols: ["EUR/USD"], root: group("all", [cmp(price(), "crosses_above", value(1.09))]) },
+  { label: "RSI oversold", name: "RSI oversold (5 min)", symbols: ["BTC/USD"], root: group("all", [cmp(ind("rsi", "5min"), "lt", value(30))]) },
+  { label: "Price over SMA", name: "Price crosses above SMA 20", symbols: ["ETH/USD"], root: group("all", [cmp(price(), "crosses_above", ind("sma", "5min"))]) },
+  { label: "MACD cross", name: "MACD bullish cross (1h)", symbols: ["BTC/USD"], root: group("all", [cmp(ind("macd", "1h"), "crosses_above", ind("macd", "1h", {}, "macd_signal"))]) },
+  { label: "Bollinger breakout", name: "Above upper Bollinger band", symbols: ["EUR/USD"], root: group("all", [cmp(price(), "gt", ind("bbands", "5min", {}, "upper_band"))]) },
+  { label: "Golden cross (daily)", name: "Golden cross", symbols: ["AAPL", "MSFT"], root: group("all", [cmp(ind("sma", "1day", { time_period: 50 }), "crosses_above", ind("sma", "1day", { time_period: 200 }))]) },
+  { label: "Cheap & oversold (daily)", name: "Oversold with a low P/E", symbols: ["AAPL"], root: group("all", [cmp(ind("rsi", "1day"), "lt", value(35)), cmp(field(FIELDS[0]), "lt", value(25))]) },
+  { label: "Earnings beat (daily)", name: "Earnings beat and momentum", symbols: ["NVDA"], root: group("all", [cmp(field("earnings.earnings.0.surprise_prc"), "gt", value(5)), cmp(price(), "crosses_above", ind("sma", "1day"))]) },
+  { label: "Fresh news", name: "Fresh news", symbols: ["TSLA"], root: group("all", [cmp(news(), "gt", value(0))]) },
+];
+
+// ---------- state ----------
+let user = localStorage.getItem("ae.user") || "trader-" + Math.random().toString(36).slice(2, 6);
+let draft = { name: "", symbols: [], root: group("all", [cmp(price(), "crosses_above", value(100))]) };
+let rules = [], alerts = [], seen = new Set(), since = null, firstLoad = true, justCreated = null;
+const fired = new Map(), open = new Map();
+
+// ---------- rule JSON from the builder ----------
+function operandJSON(o) {
+  switch (o.kind) {
+    case "price": return { price: {} };
+    case "value": return { value: Number(o.value) };
+    case "field": return { field: (o.path || "").trim() };
+    case "news": return { news: o.lookback_hours > 0 ? { lookback_hours: Number(o.lookback_hours) } : {} };
+    case "indicator": {
+      const out = { name: o.name, interval: o.interval };
+      for (const [k, v] of Object.entries(o.params)) out[k] = Number(v);
+      if (IND[o.name].outputs && o.output) out.output = o.output;
+      return { indicator: out };
+    }
+  }
+}
+function nodeJSON(n) {
+  if (n.type === "cmp") return { left: operandJSON(n.left), op: n.op, right: operandJSON(n.right) };
+  return { [n.mode]: n.children.map(nodeJSON) };
+}
+function conditionJSON() {
+  const r = draft.root;
+  return r.children.length === 1 && r.children[0].type === "cmp" ? nodeJSON(r.children[0]) : nodeJSON(r);
+}
+function ruleJSON() {
+  return { name: draft.name.trim() || say(conditionJSON()), symbols: draft.symbols, condition: conditionJSON() };
+}
+
+// ---------- plain-language description of any condition JSON ----------
+function num(v) { return typeof v === "number" ? (Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(+v.toPrecision(7))) : String(v); }
+function sayOperand(o) {
+  if (!o || typeof o !== "object") return "?";
+  if ("value" in o) return num(o.value);
+  if ("price" in o) return "price";
+  if ("field" in o) return String(o.field).split(".").slice(1).filter(p => !/^\d+$/.test(p)).slice(-2).join(" ").replace(/_/g, " ") || o.field;
+  if ("news" in o) return "fresh news";
+  if (o.indicator) {
+    const { name, interval, output, line, band, ...p } = o.indicator;
+    const sel = output || line || band;
+    const args = Object.values(p).join(", ");
+    return `${(sel && sel !== name ? sel.replace(/_/g, " ") : name).toUpperCase()}${args ? "(" + args + ")" : ""} ${interval}`;
+  }
+  return JSON.stringify(o);
+}
+function say(c, nested) {
+  if (!c || typeof c !== "object") return "?";
+  for (const [k, word] of [["all", " AND "], ["any", " OR "]]) {
+    if (Array.isArray(c[k])) {
+      const s = c[k].map(x => say(x, true)).join(word);
+      return nested && c[k].length > 1 ? "(" + s + ")" : s;
+    }
+  }
+  if (c.left && c.left.news) return "fresh news arrives";
+  return `${sayOperand(c.left)} ${OPS[c.op] || c.op} ${sayOperand(c.right)}`;
+}
+
+// ---------- builder ----------
+function operandEditor(o, replace) {
+  const box = h("span", { class: "operand" });
+  const kind = h("select", { onchange: e => {
+    const k = e.target.value;
+    replace(k === "price" ? price() : k === "value" ? value(0) : k === "indicator" ? ind("rsi", "5min") : k === "field" ? field(FIELDS[0]) : news());
+  } }, ["price", "value", "indicator", "field", "news"].map(k => h("option", { value: k, selected: k === o.kind }, k === "field" ? "fundamental" : k)));
+  box.append(kind);
+  if (o.kind === "value") box.append(h("input", { type: "number", step: "any", value: o.value, oninput: e => { o.value = e.target.value; preview(); } }));
+  if (o.kind === "field") box.append(h("input", { type: "text", class: "path", list: "fields", value: o.path, spellcheck: "false", title: "endpoint, then the path in its response", oninput: e => { o.path = e.target.value; preview(); } }));
+  if (o.kind === "news") box.append(h("span", { class: "p" }, "also items from the last", h("input", { type: "number", min: 0, value: o.lookback_hours, oninput: e => { o.lookback_hours = e.target.value; preview(); } }), "h"));
+  if (o.kind === "indicator") {
+    box.append(h("select", { onchange: e => replace(ind(e.target.value, o.interval)) }, Object.keys(IND).map(n => h("option", { value: n, selected: n === o.name }, n.toUpperCase()))));
+    if (IND[o.name].outputs) box.append(h("select", { onchange: e => { o.output = e.target.value; preview(); } }, IND[o.name].outputs.map(x => h("option", { value: x, selected: x === o.output }, x.replace(/_/g, " ")))));
+    for (const k of Object.keys(o.params)) box.append(h("span", { class: "p" }, k.replace("time_period", "period").replace("_period", ""), h("input", { type: "number", min: 1, step: "any", value: o.params[k], oninput: e => { o.params[k] = e.target.value; preview(); } })));
+    box.append(h("select", { title: "candle interval; 1day makes it a daily rule", onchange: e => { o.interval = e.target.value; preview(); } }, INTERVALS.map(i => h("option", { value: i, selected: i === o.interval }, i))));
+  }
+  return box;
+}
+function nodeEditor(n, parent) {
+  if (n.type === "cmp") {
+    return h("div", { class: "cmp" },
+      operandEditor(n.left, v => { n.left = v; render(); }),
+      h("select", { class: "op", onchange: e => { n.op = e.target.value; preview(); } }, Object.entries(OPS).map(([k, v]) => h("option", { value: k, selected: k === n.op }, v))),
+      operandEditor(n.right, v => { n.right = v; render(); }),
+      parent.children.length > 1 || parent !== draft.root ? h("button", { class: "btn ghost small x", title: "remove", onclick: () => { parent.children.splice(parent.children.indexOf(n), 1); prune(); render(); } }, "✕") : null);
+  }
+  const seg = h("span", { class: "seg" }, ["all", "any"].map(m => h("button", { class: n.mode === m ? "on" : "", onclick: () => { n.mode = m; render(); } }, m === "all" ? "ALL of" : "ANY of")));
+  return h("div", { class: "group " + n.mode },
+    h("div", { class: "head" }, seg, n.mode === "all" ? "every line must be true" : "one true line is enough",
+      parent ? h("button", { class: "btn ghost small x", title: "remove group", onclick: () => { parent.children.splice(parent.children.indexOf(n), 1); prune(); render(); } }, "✕") : null),
+    n.children.map(c => nodeEditor(c, n)),
+    h("div", {},
+      h("button", { class: "btn small", onclick: () => { n.children.push(cmp(price(), "gt", value(0))); render(); } }, "+ condition"), " ",
+      h("button", { class: "btn small", onclick: () => { n.children.push(group(n.mode === "all" ? "any" : "all", [cmp(price(), "gt", value(0))])); render(); } }, "+ group")));
+}
+function prune() {
+  const walk = n => { if (n.type === "group") { n.children.forEach(walk); n.children = n.children.filter(c => c.type === "cmp" || c.children.length); } };
+  walk(draft.root);
+  if (!draft.root.children.length) draft.root.children.push(cmp(price(), "gt", value(0)));
+}
+function preview() {
+  const c = conditionJSON();
+  const daily = JSON.stringify(c).match(/"1day"|"field"|"news"/);
+  $("say").replaceChildren(h("span", { class: "badge " + (daily ? "daily" : "stream") }, daily ? "daily" : "stream"), " ", say(c));
+  $("json").textContent = JSON.stringify(ruleJSON(), null, 1).replace(/\n\s+/g, " ").replace(/ (\}|\])/g, "$1");
+  $("create").disabled = !draft.symbols.length;
+  $("create").title = draft.symbols.length ? "" : "add at least one symbol";
+}
+function renderChips() {
+  const box = $("chips");
+  box.querySelectorAll(".chip").forEach(c => c.remove());
+  for (const s of draft.symbols) box.insertBefore(h("span", { class: "chip" }, s, h("button", { title: "remove", onclick: () => { draft.symbols = draft.symbols.filter(x => x !== s); renderChips(); } }, "✕")), $("sym"));
+  preview();
+}
+function addSymbol(raw) {
+  for (const s of raw.split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean)) if (!draft.symbols.includes(s)) draft.symbols.push(s);
+  renderChips();
+}
+function render() {
+  $("builder").replaceChildren(nodeEditor(draft.root, null));
+  preview();
+}
+function load(t) {
+  draft = { name: t.name, symbols: [...t.symbols], root: JSON.parse(JSON.stringify(t.root)) };
+  $("name").value = draft.name;
+  $("msg").textContent = "";
+  renderChips(); render();
+}
+
+// ---------- API ----------
+async function api(method, path, body) {
+  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.status + " " + res.statusText);
+  return data;
+}
+const base = () => "/users/" + encodeURIComponent(user);
+
+async function createRule() {
+  const msg = $("msg");
+  msg.className = "msg"; msg.textContent = "creating…";
+  try {
+    const r = await api("POST", base() + "/rules", ruleJSON());
+    justCreated = r.rule_id;
+    msg.className = "msg ok"; msg.textContent = "Created. " + (r.mode === "daily" ? "Checked when each daily candle closes." : "Live on the stream now.");
+    await refreshRules();
+  } catch (e) { msg.className = "msg err"; msg.textContent = e.message; }
+}
+async function refreshRules() {
+  try { rules = (await api("GET", base() + "/rules")).rules || []; } catch (e) { return; }
+  renderRules();
+}
+function renderRules() {
+  $("rules-n").textContent = rules.length;
+  const list = $("rules");
+  if (!rules.length) { list.replaceChildren(h("div", { class: "empty" }, "No rules yet. Pick a template on the left, add symbols and press Create.")); return; }
+  list.replaceChildren(...rules.slice().reverse().map(ruleCard));
+  justCreated = null;
+}
+function ruleCard(r) {
+  const n = fired.get(r.rule_id) || 0;
+  const card = h("div", { class: "rule" + (r.rule_id === justCreated ? " new" : "") },
+    h("div", { class: "top" }, h("span", { class: "badge " + r.mode }, r.mode), h("span", { class: "name", title: r.name }, r.name)),
+    h("div", { class: "cond" }, h("span", { class: "kw" }, "WHEN "), say(r.condition)),
+    h("div", { class: "syms" }, r.symbols.slice(0, 14).map(s => h("span", { class: "chip" }, s)), r.symbols.length > 14 ? h("span", { class: "chip" }, "+" + (r.symbols.length - 14)) : null),
+    h("div", { class: "foot" },
+      h("span", {}, n ? `fired ${n}×` : "not fired yet"),
+      h("span", { class: "sp" }),
+      h("button", { class: "btn small", title: "Replay this rule on past daily candles", onclick: () => backtest(r, 30) }, "backtest"),
+      h("button", { class: "btn small", title: "Copy into the builder", onclick: () => clone(r) }, "clone"),
+      h("button", { class: "btn small danger", onclick: e => removeRule(r, e.target) }, "delete")));
+  if (open.has(r.rule_id)) card.append(open.get(r.rule_id));
+  return card;
+}
+async function removeRule(r, btn) {
+  if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "sure?"; setTimeout(() => { btn.dataset.sure = ""; btn.textContent = "delete"; }, 2500); return; }
+  try { await api("DELETE", base() + "/rules/" + r.rule_id); } catch (e) { /* already gone */ }
+  open.delete(r.rule_id);
+  refreshRules();
+}
+async function backtest(r, days) {
+  const panel = h("div", { class: "bt" }, "replaying " + days + " daily candles…");
+  open.set(r.rule_id, panel); renderRules();
+  const pick = h("span", {}, [30, 90, 365].map(d => h("button", { class: "btn small" + (d === days ? " primary" : ""), style: "padding:1px 8px;margin-right:4px", onclick: () => backtest(r, d) }, d + "d")),
+    h("button", { class: "btn ghost small", onclick: () => { open.delete(r.rule_id); renderRules(); } }, "close"));
+  try {
+    const res = await api("GET", `${base()}/rules/${r.rule_id}/backtest?days=${days}`);
+    const rows = res.alerts || [];
+    panel.replaceChildren(h("div", { style: "margin-bottom:6px" }, pick),
+      h("div", { style: "margin-bottom:4px" }, rows.length ? `Would have fired ${rows.length}× in the last ${days} daily candles:` : `Would not have fired in the last ${days} daily candles.`),
+      h("table", {}, rows.slice(-60).reverse().map(a => h("tr", {}, h("td", {}, a.triggered_at), h("td", { style: "color:var(--green)" }, a.symbol), h("td", { style: "color:var(--dim)" }, Object.entries(a.values || {}).map(([k, v]) => `${k}=${num(v)}`).join("  "))))),
+      res.skipped_symbols ? h("div", { style: "color:var(--amber);margin-top:4px" }, "no daily data for: " + res.skipped_symbols.join(", ")) : "");
+  } catch (e) { panel.replaceChildren(h("div", { style: "margin-bottom:6px" }, pick), h("span", { class: "msg err" }, e.message)); }
+}
+function fromOperand(o) {
+  if ("price" in o) return price();
+  if ("value" in o) return value(o.value);
+  if ("field" in o) return field(o.field);
+  if ("news" in o) return { kind: "news", lookback_hours: (o.news || {}).lookback_hours || 0 };
+  const { name, interval, output, line, band, ...p } = o.indicator;
+  if (!IND[name]) throw new Error("the builder has no editor for " + name);
+  return { kind: "indicator", name, interval, params: { ...IND[name].params, ...p }, output: output || line || band || (IND[name].outputs || [])[0] };
+}
+function fromCondition(c) {
+  if (c.all || c.any) return group(c.all ? "all" : "any", (c.all || c.any).map(fromCondition));
+  return cmp(fromOperand(c.left), c.op, fromOperand(c.right));
+}
+function clone(r) {
+  try {
+    const root = fromCondition(r.condition);
+    load({ name: r.name, symbols: r.symbols, root: root.type === "group" ? root : group("all", [root]) });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e) { $("msg").className = "msg err"; $("msg").textContent = "Cannot clone: " + e.message; }
+}
+
+// ---------- alerts ----------
+async function refreshAlerts() {
+  let got;
+  try { got = (await api("GET", base() + "/alerts" + (since ? "?since=" + encodeURIComponent(since) : ""))).alerts || []; } catch (e) { return; }
+  let fresh = 0;
+  for (const a of got) {
+    if (seen.has(a.alert_id)) continue;
+    seen.add(a.alert_id);
+    a.fresh = !firstLoad;
+    alerts.push(a);
+    fired.set(a.rule_id, (fired.get(a.rule_id) || 0) + 1);
+    if (!since || a.detected_at > since) since = a.detected_at;
+    fresh++;
+  }
+  if (fresh) {
+    if (!firstLoad && $("sound").checked) beep();
+    renderAlerts(); renderRules();
+  } else if (firstLoad) renderAlerts();
+  firstLoad = false;
+}
+function renderAlerts() {
+  const q = $("filter").value.trim().toLowerCase();
+  const shown = alerts.filter(a => !q || a.symbol.toLowerCase().includes(q) || (a.rule_name || "").toLowerCase().includes(q));
+  $("alerts-n").textContent = q ? shown.length + " / " + alerts.length : alerts.length;
+  const list = $("alerts");
+  if (!shown.length) { list.replaceChildren(h("div", { class: "empty" }, alerts.length ? "Nothing matches the filter." : "No alerts yet. They appear here the moment a rule fires.")); return; }
+  list.replaceChildren(...shown.slice(-300).reverse().map(a => {
+    const t = new Date(a.triggered_at), lag = new Date(a.detected_at) - t;
+    const row = h("div", { class: "alert" + (a.fresh ? " new" : "") },
+      h("div", { class: "t", title: "triggered " + a.triggered_at + "\ndetected " + a.detected_at }, t.toLocaleTimeString([], { hour12: false }), h("div", { style: "font-size:10px" }, t.toLocaleDateString([], { month: "short", day: "numeric" }))),
+      h("div", {},
+        h("span", { class: "sym" }, a.symbol), " ", h("span", { class: "rn" }, a.rule_name || a.rule_id),
+        h("div", { class: "vals" }, Object.entries(a.values || {}).map(([k, v]) => h("span", { class: "val" }, k + " ", h("b", {}, typeof v === "number" ? num(v) : typeof v === "object" ? JSON.stringify(v) : String(v)))),
+          lag >= 0 && lag < 60000 ? h("span", { class: "val", title: "tick time to stored alert" }, "+" + (lag < 1000 ? lag + " ms" : (lag / 1000).toFixed(1) + " s")) : null)));
+    a.fresh = false;
+    return row;
+  }));
+}
+let audio;
+function beep() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(.0001, audio.currentTime + .25);
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .25);
+  } catch (e) { /* no audio */ }
+}
+
+// ---------- status ----------
+async function refreshStatus() {
+  try {
+    const s = await api("GET", "/status");
+    const feed = s.feed || {}, cr = (s.market_api || {}).credits || {}, st = s.stream || {};
+    $("p-feed").replaceChildren(h("span", { class: "dot" + (feed.connected ? " on" : "") }), feed.connected ? "feed live" : "feed down");
+    $("p-syms").replaceChildren("streaming ", h("b", {}, feed.subscribed_symbols ?? 0), " symbols · ", h("b", {}, (st.rule_bindings ?? 0).toLocaleString()), " rule bindings");
+    $("p-credits").replaceChildren("credits ", h("b", {}, `${cr.used_this_minute ?? 0}/${cr.limit_per_minute ?? "?"}`), " this min");
+    $("p-lat").replaceChildren("p99 ", h("b", {}, (st.latency_p99_ms ?? 0) + " ms"));
+  } catch (e) { $("p-feed").replaceChildren(h("span", { class: "dot" }), "engine unreachable"); }
+}
+
+// ---------- wiring ----------
+function switchUser(id) {
+  user = id.trim() || user;
+  localStorage.setItem("ae.user", user);
+  $("user").value = user;
+  rules = []; alerts = []; seen = new Set(); since = null; firstLoad = true; fired.clear(); open.clear();
+  renderRules(); renderAlerts(); refreshRules(); refreshAlerts();
+}
+document.body.append(h("datalist", { id: "fields" }, FIELDS.map(f => h("option", { value: f }))));
+$("templates").append(...TEMPLATES.map(t => h("button", { class: "btn", onclick: () => load(t) }, t.label)));
+$("quick").append(...QUICK.map(s => h("button", { onclick: () => addSymbol(s) }, "+" + s)));
+$("name").addEventListener("input", e => { draft.name = e.target.value; preview(); });
+$("sym").addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addSymbol(e.target.value); e.target.value = ""; }
+  else if (e.key === "Backspace" && !e.target.value) { draft.symbols.pop(); renderChips(); }
+});
+$("sym").addEventListener("blur", e => { if (e.target.value.trim()) { addSymbol(e.target.value); e.target.value = ""; } });
+$("create").addEventListener("click", createRule);
+$("copy").addEventListener("click", () => {
+  const cmd = `curl -s -X POST ${location.origin}${base()}/rules -H 'Content-Type: application/json' -d '${JSON.stringify(ruleJSON())}'`;
+  navigator.clipboard.writeText(cmd).then(() => { $("msg").className = "msg ok"; $("msg").textContent = "curl command copied"; });
+});
+$("user").addEventListener("change", e => switchUser(e.target.value));
+$("filter").addEventListener("input", renderAlerts);
+load(TEMPLATES[0]);
+switchUser(user);
+refreshStatus();
+const every = (ms, fn) => setInterval(() => { if (!document.hidden) fn(); }, ms);
+every(1500, refreshAlerts); every(8000, refreshRules); every(4000, refreshStatus);
+</script>
+</body>
+</html>
