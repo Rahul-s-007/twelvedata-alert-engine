@@ -7,8 +7,14 @@ One binary, one data file, no external services.
 - UI: `GET /`
 - API description for people and agents: `GET /openapi.json`
 - Engine state (feed, credits, latency, memory): `GET /status`
-- Architecture, with a diagram: [docs/architecture.html](docs/architecture.html) ([diagram](docs/architecture.svg))
-- Load and stress test report: [docs/LOADTEST.md](docs/LOADTEST.md)
+
+Documentation:
+
+- [docs/DESIGN.md](docs/DESIGN.md): the design decisions and why each was taken, how it was verified, known limits
+- [docs/architecture.html](docs/architecture.html): a walk through the life of a tick and of a rule ([diagram](docs/architecture.svg))
+- [docs/LOADTEST.md](docs/LOADTEST.md): load and stress test report, bottlenecks found and fixed
+
+![Alert engine architecture](docs/architecture.svg)
 
 ## Levels
 
@@ -22,7 +28,7 @@ One binary, one data file, no external services.
 | 6 | Fundamentals | done | public evals 3/3, plus `statistics`, `earnings` and `income_statement` fields on the real API |
 | 7 | Thousands of instruments | done | credits are spent per symbol, not per rule: 1,200 rule-symbol pairs cost 123 credits; a 429 waits for the next minute |
 | 8 | News and earnings | done | `{"news": {}}` operand, one alert per press release; earnings through `field` |
-| 9 | UI | done | rule builder with templates, live alerts, inline backtests |
+| 9 | UI | done | rule builder with templates, live alerts, inline backtests; checked in the browser with no console errors |
 
 ## Run
 
@@ -113,6 +119,8 @@ For each symbol of a rule the engine keeps one bit: is the condition true right 
 
 ## How it works
 
+The diagram at the top shows the whole engine; in short:
+
 ```
 WebSocket feed ─┐                       ┌─ shard 0 ─ symbols A, D, ... ─┐
                 ├─ hash(symbol) % N ───►├─ shard 1 ─ symbols B, E, ... ─┼─► one batch per commit ─► store
@@ -168,6 +176,43 @@ What is fetched:
 
 Cost follows distinct data, not rules or users: 30 users with rules on the same 40 symbols cost the same as one user. After a daily candle is judged, the symbol sleeps until the next close of its exchange (UTC midnight for crypto and forex), so a quiet day costs nothing. If the expected candle is not there yet (API lag, holiday) the engine looks again after 15 minutes, backing off to 2 hours.
 
+## Design decisions
+
+The reasoning, the alternatives and the costs are in [docs/DESIGN.md](docs/DESIGN.md). In short:
+
+| Decision | Why |
+|----------|-----|
+| One binary, one data file, no external services | the demo kills the process; with nothing else to start, restart is 0.12 s and nothing can be out of step |
+| Own append-only log with checksummed batches | an alert, its trigger bit and the symbol state are one record, so a crash keeps all of it or none: one firing, one alert |
+| Answer after the disk sync, many requests per sync, no lock held across a sync | the task wants alerts saved before the 200; group commit took rule creation from 273 to 6,655 per second |
+| One goroutine per shard owns its symbols | per-symbol order without locks on the tick path; symbols run in parallel |
+| Eval ticks and WebSocket ticks share one path; the public endpoint takes `EVAL:` symbols only | the task forbids a separate path; live symbols cannot be fed or frozen from outside |
+| Price rules indexed by level | a tick looks only at levels it passed: 6,676 instead of 1,186 ticks/s with 20,000 rules on one symbol |
+| Crossings use the symbol's previous tick | the task's definition; the same answer with or without a restart |
+| Stream and daily operands cannot be mixed (400) | two clocks in one condition would be a silent guess |
+| Stream indicators computed incrementally, daily ones by the API | per-tick speed on the stream; exact API values and all 102 indicators on daily data |
+| Credits follow distinct data; limiter on the API's own minute; a 429 waits | 1,800 rule-symbol pairs over 150 symbols cost 286 credits |
+| UI is one embedded HTML file that inserts only text | nothing to build or break; rule names and symbols cannot inject markup |
+
+## UI
+
+`GET /` serves a single page, embedded in the binary:
+
+- **New rule**: templates, a condition builder with `ALL of` / `ANY of` groups, and a preview that shows the rule as a sentence and as the exact JSON, with a button that copies it as a `curl` command.
+- **Active rules**: each rule in plain words with its symbols and how often it fired; backtest on 30, 90 or 365 daily candles inline; clone back into the builder; delete with a confirmation.
+- **Alerts**: live, newest first, with the values that fired the rule and the tick-to-alert time; filter by symbol or rule; optional sound.
+- The header shows the feed state, subscribed symbols, credits used this minute and tick-to-alert p99. The trader id at the top switches users.
+
+## Known limits
+
+Found in review and left as they are; details in [docs/DESIGN.md](docs/DESIGN.md#11-known-limits).
+
+- A price-only rule on a stock is a stream rule; if the WebSocket plan does not carry the symbol it never alerts live (shown in `/status` and on the rule's card). A daily rule works.
+- After `kill -9` a live symbol resumes from state up to two seconds old unless a rule changed in between; ticks during downtime are not replayed.
+- An indicator first used on an `EVAL:` symbol after more than 256 candles is seeded from the last 256; long periods can be off by more than 0.5%. Default periods are exact.
+- A failed disk write is logged but still answered with 200; damage in the middle of the log drops what follows it. Neither is caused by `kill -9`.
+- SIGTERM with tick requests in flight takes up to ten seconds.
+
 ## Extending
 
 | To add | Change |
@@ -194,7 +239,7 @@ app/httpapi/            router, middleware, OpenAPI, UI
 internal/fakemarket/    stand-in Twelve Data for tests and evals
 internal/loadtest/      stress scenarios and the reference they are checked against
 evals/                  the organisers' public evals, and a self-check for levels 4 and 5
-docs/                   architecture (diagram and explanation), load test report and raw results
+docs/                   design decisions, architecture (diagram and explanation), load test report and raw results
 ```
 
 ## Assumptions
