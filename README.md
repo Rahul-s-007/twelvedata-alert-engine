@@ -51,7 +51,8 @@ Checks:
 ```bash
 go test -race ./...
 golangci-lint run ./...
-python3 evals/run_evals.py --url http://localhost:8080
+python3 evals/run_evals.py --url http://localhost:8080                       # the organisers' public evals
+python3 evals/selfcheck.py --url http://localhost:8080 --token "$EVAL_TOKEN"  # levels 4 and 5 against a reference
 ```
 
 `go run . fake-market` starts a stand-in for the Twelve Data REST and WebSocket APIs built from `evals/public_candles.json`, for working without spending credits (`TWELVEDATA_REST_URL`, `TWELVEDATA_WS_URL` point the engine at it).
