@@ -93,7 +93,7 @@
   <li><b>Compile.</b> The condition becomes a tree of comparisons. The tree decides the rule's kind: price and intraday indicators make a <b>stream rule</b>; daily indicators, fundamentals, earnings and news make a <b>daily rule</b>.</li>
   <li><b>Write, then show.</b> The rule goes to disk first. Then, in one short step, it becomes visible to the API and is handed to the engines, so a delete can never overtake the create it follows.</li>
   <li><b>Bind.</b> A stream rule is bound on the shard of each of its symbols, queued behind the ticks already accepted: a tick sees exactly the rules that existed when it arrived. A live symbol is subscribed on the feed and its indicators are warmed from 1,500 candles of history. A daily rule is scheduled for its symbol's next daily close.</li>
-  <li><b>First look.</b> A new rule's first evaluation ignores previous values, so it cannot "cross" on the first tick it sees. A rule restored after a restart carries on where it was.</li>
+  <li><b>First look.</b> A new rule is evaluated on the next tick with the symbol's own previous tick or candle, so a rule created between two ticks sees a crossing between them. With no previous value a crossing is false. A restart in between changes nothing.</li>
 </ol>
 
 <h2 id="parts">The parts</h2>

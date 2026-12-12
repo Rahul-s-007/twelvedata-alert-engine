@@ -71,7 +71,7 @@ The load test creates tens of thousands of rules and kills the engine, so it mus
 | `DELETE` | `/users/{user_id}/rules/{rule_id}` | delete |
 | `GET` | `/users/{user_id}/alerts?since=` | `{"alerts": [...]}`, oldest first |
 | `GET` | `/users/{user_id}/rules/{rule_id}/backtest?days=30` | days on which the rule would have fired |
-| `POST` | `/eval/ticks` | feed ticks (public, no token) |
+| `POST` | `/eval/ticks` | feed ticks for `EVAL:` symbols (public, no token); any other symbol is a 400, so nobody can inject prices into live symbols |
 
 Errors are `{"error": "..."}`. A 400 names the JSON path and what to write instead:
 
@@ -96,7 +96,7 @@ The operands decide what kind of rule it is:
 - **Daily rule**: indicators on `1day` (any Twelve Data indicator and parameter), `field` and `news`. Checked when a daily candle closes. Price is the close of the latest closed daily candle.
 - A rule on price and constants only is a stream rule and can also be backtested. Mixing an intraday indicator with a daily operand is a 400, because the two are never evaluated at the same moment.
 
-An indicator with several lines picks one with `"output"`, the line's key in the API response: `macd`, `macd_signal`, `macd_hist` for `macd`; `upper_band`, `middle_band`, `lower_band` for `bbands`. Without `output` the rule uses the first line, `macd` and `upper_band`. An unknown `output` is a 400 that lists the valid ones. This holds for every API indicator in daily rules (`stoch`, `aroon`, `keltner` and so on); the line names and their order were read from the API.
+An indicator with several lines picks one with `"output"`, the line's key in the API response: `macd`, `macd_signal`, `macd_hist` for `macd`; `upper_band`, `middle_band`, `lower_band` for `bbands`. Without `output` the rule uses the first line, `macd` and `upper_band`. An unknown `output` is a 400 that lists the valid ones. Period parameters of daily indicators (`time_period`, `fast_period`, ...) must be whole numbers from 1 to 800 and `sd` above 0; the API would refuse anything else and the rule would never fire, so it is a 400 at creation. This holds for every API indicator in daily rules (`stoch`, `aroon`, `keltner` and so on); the line names and their order were read from the API.
 
 A `field` is an endpoint name followed by a path in its response: `earnings.earnings.0.surprise_prc`, `statistics.valuations_metrics.trailing_pe`. A path that does not exist for a symbol makes the comparison false.
 
@@ -107,7 +107,7 @@ A `field` is an endpoint name followed by a path in its response: `earnings.earn
 For each symbol of a rule the engine keeps one bit: is the condition true right now. An alert is stored when the bit goes from false to true. While the condition stays true nothing more is stored; once it has been false, it can fire again.
 
 - A new rule fires on its first evaluation if the condition is already true.
-- `crosses_above` needs a previous tick or candle. With none, it is false.
+- `crosses_above` needs a previous tick or candle. With none, it is false. The previous tick is the symbol's, not the rule's: a rule created after tick 9 fires on the next tick 11 if it watches for a cross above 10, with or without a restart in between. A crossing that happened before the rule existed is not reported.
 - A comparison with a missing value (indicator still warming up, field absent) is false.
 - A stream indicator on a live symbol is not evaluated until its history has been loaded from `/time_series`, so it never fires on half-warm values.
 
@@ -136,12 +136,12 @@ A shard is single-writer, so there are no locks on the hot path. Ticks that queu
 Three layers:
 
 1. **Edge trigger.** The per-rule, per-symbol bit described above. An alert is produced only on false to true.
-2. **Atomic commit.** A batch's alerts, the trigger bits it changed and the symbol state (last tick, open candle, indicator state) go to the store as one checksummed record. After a crash either all of it is there or none of it. There is no moment where an alert is stored but the engine has forgotten that the rule already fired.
+2. **Atomic commit.** A batch's alerts, the trigger bits it changed and the symbol state (last tick, open candle, indicator state) go to the store as one checksummed record. For live symbols the state alone is written at most every two seconds, but never apart from a trigger change: a batch that fired or re-armed a rule always carries the price it was decided on. After a crash either all of it is there or none of it. There is no moment where an alert is stored but the engine has forgotten that the rule already fired.
 3. **Deterministic alert ids.** An alert's id is a hash of rule, symbol and cause (tick sequence and time, the candle's date, or the news item's id). Storing the same event twice is a no-op.
 
 ### Restart
 
-The store (`app/storage`) is an append-only log of batches, each with a CRC-32C, replayed at start. A torn tail from `kill -9` is cut off. The log compacts itself when it is mostly garbage. Rules, alerts, trigger bits and symbol state are all in it, so after a restart crossings still see the tick from before the restart and indicators continue from their saved state. Live symbols are also re-warmed from `/time_series` after the feed reconnects, since ticks were missed while the process was down.
+The store (`app/storage`) is an append-only log of batches, each with a CRC-32C, replayed at start. A torn tail from `kill -9` is cut off. One process owns a data directory: the store takes a file lock, so a second engine started on the same directory (running `run.sh` twice) exits with a clear error instead of rewriting the log under the first. The log compacts itself when it is mostly garbage. Rules, alerts, trigger bits and symbol state are all in it, so after a restart crossings still see the tick from before the restart and indicators continue from their saved state. Live symbols are also re-warmed from `/time_series` after the feed reconnects, since ticks were missed while the process was down.
 
 ### Indicators on the stream
 
@@ -203,4 +203,4 @@ docs/                   architecture (diagram and explanation), load test report
 - A daily candle is closed at the next UTC midnight for crypto and forex and at 18:00 exchange time for exchanges. The candle of a day still in progress is never used.
 - A backtest starts with the state the rule would have had on the day before the window.
 - In a backtest a `field` has today's value on every day, as the task says.
-- Alerts are kept per user up to 100,000; the oldest are dropped beyond that.
+- Alerts are kept per user up to 1,000,000 (`--alerts-per-user`); the oldest are dropped beyond that. The cap bounds memory: stored alerts are held in memory, about 1.1 GB per million.
