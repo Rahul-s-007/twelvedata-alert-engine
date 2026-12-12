@@ -19,7 +19,7 @@ func wantOnlyLog(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() != filepath.Base(path) {
+		if name := e.Name(); name != filepath.Base(path) && name != filepath.Base(path)+".lock" {
 			t.Errorf("unexpected file %s next to the log", e.Name())
 		}
 	}

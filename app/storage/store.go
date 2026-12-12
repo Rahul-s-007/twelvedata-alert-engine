@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 const (
@@ -70,6 +71,7 @@ type Store struct {
 	// mu guards the file position and the in-memory copy.
 	mu       sync.Mutex
 	f        *os.File
+	lock     *os.File // held for the life of the store; see acquire
 	data     map[string][]byte
 	logSize  int64
 	liveSize int64
@@ -81,12 +83,52 @@ type Store struct {
 	synced uint64 // batches known to be on disk
 }
 
+// ErrInUse is returned by Open when another process has the store open.
+var ErrInUse = errors.New("storage: the data directory is in use by another engine")
+
 // Open loads the store at path, creating it if needed. A record torn by a
 // crash is detected by its checksum and dropped: it was never acknowledged.
+//
+// One process owns a store. Opening truncates and may rewrite the log, so a
+// second engine pointed at the same directory, even one that goes on to
+// fail because its port is taken, would destroy what the first is writing.
+// Open therefore takes a lock first and fails with ErrInUse if it is held.
 func Open(path string, fsync bool) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("storage: create directory: %w", err)
 	}
+	lock, err := acquire(path + ".lock")
+	if err != nil {
+		return nil, err
+	}
+	s, err := load(path, fsync)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	s.lock = lock
+	return s, nil
+}
+
+// acquire takes an exclusive advisory lock on a file next to the log. The
+// kernel drops it when the process ends, however it ends, so a kill -9
+// never leaves a stale lock behind.
+func acquire(path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open lock: %w", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("%w (%s)", ErrInUse, filepath.Dir(path))
+		}
+		return nil, fmt.Errorf("storage: lock: %w", err)
+	}
+	return lock, nil
+}
+
+func load(path string, fsync bool) (*Store, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("storage: open: %w", err)
@@ -344,8 +386,10 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	syncErr := s.f.Sync()
-	if err := s.f.Close(); err != nil && syncErr == nil {
-		return fmt.Errorf("storage: close: %w", err)
+	closeErr := s.f.Close()
+	_ = s.lock.Close() // releases the lock
+	if closeErr != nil && syncErr == nil {
+		return fmt.Errorf("storage: close: %w", closeErr)
 	}
 	return syncErr
 }

@@ -82,9 +82,12 @@ func TestReopenRestoresData(t *testing.T) {
 func TestDataSurvivesWithoutClose(t *testing.T) {
 	t.Parallel()
 	path := logPath(t)
-	// The store of the "killed" process: used, then abandoned. The helper
-	// closes it at the end of the test only to release the file handle.
-	killed, _ := open(t, path)
+	// The store of the "killed" process: used, then dropped without a
+	// sync or an orderly close.
+	killed, err := storage.Open(path, false)
+	if err != nil {
+		t.Fatalf("Open() failed: %v", err)
+	}
 	apply(t, killed, put("applied", "durable"))
 	if err := killed.Write(put("written", "unsynced"), put("applied/too", "x")); err != nil {
 		t.Fatalf("Write() failed: %v", err)
@@ -94,6 +97,7 @@ func TestDataSurvivesWithoutClose(t *testing.T) {
 	}
 	want := map[string]string{"applied": "durable", "written": "unsynced", "written/last": "y"}
 	wantContents(t, killed, want)
+	killed.Kill()
 
 	restarted, _ := open(t, path)
 	wantContents(t, restarted, want)

@@ -456,3 +456,28 @@ func checkSnapshot(t *testing.T, s *storage.Store, writers int) {
 		}
 	}
 }
+
+func TestOpenRefusesAStoreThatIsInUse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "engine.log")
+	first, closeFirst := open(t, path)
+	if err := first.Apply(storage.Put("rule/1", []byte("kept"))); err != nil {
+		t.Fatalf("Apply() failed: %v", err)
+	}
+
+	if _, err := storage.Open(path, true); !errors.Is(err, storage.ErrInUse) {
+		t.Fatalf("second Open() error = %v, want ErrInUse", err)
+	}
+	// The refused open must not have touched the log the first is writing.
+	if err := first.Apply(storage.Put("rule/2", []byte("also kept"))); err != nil {
+		t.Fatalf("Apply() after a refused open failed: %v", err)
+	}
+	closeFirst()
+
+	second, closeSecond := open(t, path)
+	defer closeSecond()
+	for key, want := range map[string]string{"rule/1": "kept", "rule/2": "also kept"} {
+		if got, ok := second.Get(key); !ok || string(got) != want {
+			t.Errorf("Get(%q) = %q, %v; want %q once the first store is closed", key, got, ok, want)
+		}
+	}
+}
