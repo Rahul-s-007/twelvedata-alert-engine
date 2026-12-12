@@ -334,3 +334,30 @@ func TestCommitFromManyGoroutines(t *testing.T) {
 		t.Error("alerts committed concurrently are not in detection order")
 	}
 }
+
+func TestAlertsDetectedTogetherKeepTheirOrderAcrossRestart(t *testing.T) {
+	path := storePath(t)
+	store := openStore(t, path)
+	repo := NewRepository(store, 100)
+
+	// Three alerts detected within one millisecond, which is all the API
+	// shows of a detection time, stored out of tick order.
+	var alerts []*Alert
+	for i, tick := range []time.Duration{3 * time.Second, time.Second, 2 * time.Second} {
+		a := fired("alice", "r_1", "EUR/USD", 0)
+		a.ID = ID("r_1", "EUR/USD", TickCause(uint64(i), t0.Add(tick)))
+		a.TriggeredAt = Time{t0.Add(tick)}
+		a.DetectedAt = Time{t0.Add(time.Minute + time.Duration(i)*time.Microsecond)}
+		alerts = append(alerts, a)
+		commit(t, repo, a)
+	}
+	want := []string{alerts[1].ID, alerts[2].ID, alerts[0].ID} // by tick time
+
+	if got := ids(since(t, repo, "alice", time.Time{}, 0)); !slices.Equal(got, want) {
+		t.Errorf("order = %v, want tick order %v", got, want)
+	}
+	restored := reopen(t, store, path, 100)
+	if got := ids(since(t, restored, "alice", time.Time{}, 0)); !slices.Equal(got, want) {
+		t.Errorf("order after a restart = %v, want the same tick order %v", got, want)
+	}
+}

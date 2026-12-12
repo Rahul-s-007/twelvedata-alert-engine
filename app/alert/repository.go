@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -16,15 +17,39 @@ import (
 
 const keyPrefix = "alert/"
 
-// entry is one stored alert as the repository remembers it: when it was
-// detected, for ordering and the since filter, and its JSON, which is the
-// store's own copy and is what the API serves. An alert is never decoded
-// again after it is written, so a million alerts cost their JSON plus a
-// few dozen bytes each.
+// entry is one stored alert as the repository remembers it: what orders
+// it, and its JSON, which is the store's own copy and is what the API
+// serves. An alert is never decoded again after it is written, so a
+// million alerts cost their JSON plus a few dozen bytes each.
 type entry struct {
-	detected int64 // unix nanoseconds
-	id       string
-	raw      []byte
+	detected  int64 // unix nanoseconds, to the millisecond the API shows
+	triggered int64 // unix nanoseconds
+	id        string
+	raw       []byte
+}
+
+// newEntry builds the index entry of an alert from the times as they are
+// stored, so the order is the same before and after a restart.
+func newEntry(id string, detected, triggered time.Time, raw []byte) entry {
+	return entry{
+		detected:  nanos(detected.Truncate(time.Millisecond)),
+		triggered: nanos(triggered),
+		id:        id,
+		raw:       raw,
+	}
+}
+
+// compare orders alerts by detection time. Alerts detected in the same
+// millisecond are ordered by the time of what fired them, then by ID, so
+// a list never depends on the order in which alerts happened to be stored.
+func (e entry) compare(o entry) int {
+	if c := cmp.Compare(e.detected, o.detected); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(e.triggered, o.triggered); c != 0 {
+		return c
+	}
+	return cmp.Compare(e.id, o.id)
 }
 
 // Repository indexes alerts per user in detection order.
@@ -63,7 +88,7 @@ func (r *Repository) Load() error {
 	if err != nil {
 		return err
 	}
-	// Only the user and the detection time are needed from each alert;
+	// Only the user and the two times are needed from each alert;
 	// reading them is spread over the CPUs so a restart stays quick with
 	// millions of alerts.
 	type indexed struct {
@@ -78,18 +103,16 @@ func (r *Repository) Load() error {
 		wg.Go(func() {
 			for i := w * len(all) / workers; i < (w+1)*len(all)/workers; i++ {
 				var head struct {
-					UserID     string `json:"user_id"`
-					DetectedAt Time   `json:"detected_at"`
+					UserID      string `json:"user_id"`
+					TriggeredAt Time   `json:"triggered_at"`
+					DetectedAt  Time   `json:"detected_at"`
 				}
 				if err := json.Unmarshal(all[i].raw, &head); err != nil {
 					errs[w] = fmt.Errorf("alert: decode %s: %w", all[i].key, err)
 					return
 				}
-				out[i] = indexed{head.UserID, entry{
-					detected: nanos(head.DetectedAt.Time),
-					id:       strings.TrimPrefix(all[i].key, keyPrefix),
-					raw:      all[i].raw,
-				}}
+				id := strings.TrimPrefix(all[i].key, keyPrefix)
+				out[i] = indexed{head.UserID, newEntry(id, head.DetectedAt.Time, head.TriggeredAt.Time, all[i].raw)}
 			}
 		})
 	}
@@ -107,7 +130,7 @@ func (r *Repository) Load() error {
 	}
 	r.count = len(out)
 	for user, list := range r.byUser {
-		slices.SortStableFunc(list, func(a, b entry) int { return int(min(max(a.detected-b.detected, -1), 1)) })
+		slices.SortFunc(list, entry.compare)
 		r.trim(user)
 	}
 	return nil
@@ -160,10 +183,10 @@ func (r *Repository) Commit(alerts []*Alert, state []storage.Op) error {
 	touched := make(map[string]struct{})
 	for _, a := range fresh {
 		raw, _ := r.store.Get(keyPrefix + a.ID)
-		e := entry{detected: nanos(a.DetectedAt.Time), id: a.ID, raw: raw}
+		e := newEntry(a.ID, a.DetectedAt.Time, a.TriggeredAt.Time, raw)
 		list := r.byUser[a.UserID]
-		// Alerts arrive nearly in order; insert where detection time says.
-		i := sort.Search(len(list), func(i int) bool { return list[i].detected > e.detected })
+		// Alerts arrive nearly in order, so the place is near the end.
+		i := sort.Search(len(list), func(i int) bool { return list[i].compare(e) > 0 })
 		r.byUser[a.UserID] = slices.Insert(list, i, e)
 		touched[a.UserID] = struct{}{}
 	}
