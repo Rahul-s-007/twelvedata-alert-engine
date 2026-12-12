@@ -3,6 +3,7 @@ package cmd
 
 import (
 	"os"
+	_ "time/tzdata" // exchange time zones must resolve on hosts without a zone database
 
 	"github.com/spf13/cobra"
 )
