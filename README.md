@@ -18,7 +18,7 @@ One binary, one data file, no external services.
 | 2 | Stream | done | public stream evals on the real WebSocket: 9/9 |
 | 3 | Restart | done | public restart evals with `kill -9`: 3/3; ready 0.1 s after start with 6,000 rules |
 | 4 | Indicators on the stream | done | every indicator within 0.0004% of the API on 1,500 live candles (`TestMatchesAPI`); 294 alerts from 10 indicator rules match an independent reference exactly |
-| 5 | Stream at scale | done | 20,000 rules, 2,000 symbols, 2,000,000 ticks: 1.19 M ticks/s with disk sync on, all 155,857 alerts match a reference; a million alerts stored at 677,000/s; five `kill -9` during ingestion lose and repeat nothing ([load test](docs/LOADTEST.md)) |
+| 5 | Stream at scale | done | 20,000 rules, 2,000 symbols, 2,000,000 ticks: 1.2 M ticks/s with disk sync on, all 155,857 alerts match a reference; a million alerts stored at 609,000/s; 60,000 rules on one symbol with all 1.8 M alerts exact; five `kill -9` during ingestion lose and repeat nothing ([load test](docs/LOADTEST.md)) |
 | 6 | Fundamentals | done | public evals 3/3, plus `statistics`, `earnings` and `income_statement` fields on the real API |
 | 7 | Thousands of instruments | done | credits are spent per symbol, not per rule: 1,200 rule-symbol pairs cost 123 credits; a 429 waits for the next minute |
 | 8 | News and earnings | done | `{"news": {}}` operand, one alert per press release; earnings through `field` |
@@ -122,7 +122,9 @@ POST /eval/ticks┘                       └─ shard N ─ ...               �
 
 ### How rules are found for a tick
 
-There is no search. Each symbol has a state object owned by one shard goroutine (`app/stream`). When a rule is created it is *bound* to the state of each of its symbols: the condition tree is compiled against that symbol's price sample and indicator slots. A tick is routed by a hash of its symbol to the shard, the symbol's state is one map lookup, and the tick walks the bindings on that state. Rules of other symbols are never touched, so the cost of a tick depends on the number of rules on its symbol, not on the number of rules in the engine.
+There is no search. Each symbol has a state object owned by one shard goroutine (`app/stream`). When a rule is created it is *bound* to the state of each of its symbols: the condition tree is compiled against that symbol's price sample and indicator slots. A tick is routed by a hash of its symbol to the shard, the symbol's state is one map lookup, and the tick looks only at bindings on that state. Rules of other symbols are never touched, so the cost of a tick does not depend on the number of rules in the engine.
+
+On the symbol itself, rules that are just the price against a constant (`price > 100`, `price crosses below 95`) are kept sorted by that constant. Such a rule can only change on a tick that moves the price onto or across its level, so a tick from `a` to `b` evaluates the levels between `a` and `b`, found with a binary search, and skips the rest (`app/stream/levels.go`). With 60,000 such rules on one symbol a tick still costs what its alerts cost, not 60,000 checks. Compound and indicator rules are evaluated on every tick of their symbol.
 
 Bindings on one symbol share work. Ten rules using `rsi(14, 5min)` read one indicator slot, which is updated once when a 5-minute candle closes.
 

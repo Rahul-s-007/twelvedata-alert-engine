@@ -128,8 +128,8 @@
     <text class="p" x="826" y="426">indicator slots</text>
     <text class="p" x="826" y="443">rule bindings</text>
   </g>
-  <text class="p" x="576" y="482">onTick: walk the bindings of the tick's symbol;</text>
-  <text class="p" x="576" y="499">a condition that turns true fires once</text>
+  <text class="p" x="576" y="482">onTick: price rules are indexed by level, so a tick</text>
+  <text class="p" x="576" y="499">checks only the levels it passed; true fires once</text>
   <text class="p" x="576" y="523">changeset = alerts + trigger bits + symbol state</text>
   <text class="m" x="576" y="543">events queued meanwhile are committed together</text>
 

@@ -119,7 +119,7 @@ func runHot(r *Runner, res *Result) error {
 	if err := r.flood(w, res, r.scaled(5000, 500), 1, 500, time.Millisecond, walk(0.0005)); err != nil {
 		return err
 	}
-	res.Extra["rule_evaluations_per_second"] = commas(int(float64(res.Ops) * float64(rules) / res.Seconds))
+	res.Extra["rules_times_ticks_per_second"] = commas(int(float64(res.Ops) * float64(rules) / res.Seconds))
 	return nil
 }
 

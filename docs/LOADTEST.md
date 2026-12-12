@@ -2,7 +2,7 @@
 
 `alertengine loadtest` drives a running engine through ten scenarios built to find where it bends, and checks that the alerts that come out are exactly the ones an independent reference expects. Throughput without correctness is not a result, so every tick scenario ends with a comparison.
 
-This report covers one full run before any tuning, the bottlenecks that run exposed, the fixes, and the same run afterwards. Raw results: [before.json](loadtest/before.json), [after.json](loadtest/after.json).
+This report covers one full run before any tuning, the bottlenecks that run exposed, the fixes, and the same run after all of them. Raw results: [before.json](loadtest/before.json), [after.json](loadtest/after.json).
 
 ## How to run it
 
@@ -49,20 +49,23 @@ Same machine, same scenarios, fresh data directory each time.
 
 | Scenario | Before | After | Change |
 |---|---|---|---|
-| `rules` | 273 rules/s, p50 233 ms | 6,655 rules/s, p50 8.9 ms | 24x |
-| `ingest` | 137,665 ticks/s | 1,193,890 ticks/s | 8.7x |
-| `single` | 252 requests/s, p50 245 ms | 4,063 requests/s, p50 14.7 ms | 16x |
-| `hot` | 1,186 ticks/s (23.7 M rule checks/s) | 1,431 ticks/s (28.6 M rule checks/s) | 1.2x |
-| `storm` | 206,000 alerts/s | 677,000 alerts/s | 3.3x |
-| `indicators` | 124,460 ticks/s | 1,189,639 ticks/s | 9.6x |
-| `readers` | 52,910 ticks/s; reads p99 26 ms, max 158 ms | 570,046 ticks/s; reads p99 7.4 ms, max 26 ms | 10.8x |
-| `symbols` | 145,626 symbols/s | 719,518 symbols/s | 4.9x |
+| `rules` | 273 rules/s, p50 233 ms | 6,779 rules/s, p50 8.6 ms | 25x |
+| `ingest` | 137,665 ticks/s | 1,199,384 ticks/s | 8.7x |
+| `single` | 252 requests/s, p50 245 ms | 4,077 requests/s, p50 14.6 ms | 16x |
+| `hot` (20,000 rules on one symbol) | 1,186 ticks/s | 6,676 ticks/s | 5.6x |
+| `hot` at `--scale 3` (60,000 rules on one symbol) | 366 ticks/s | 1,983 ticks/s | 5.4x |
+| `storm` | 206,000 alerts/s | 609,000 alerts/s | 3x |
+| `indicators` | 124,460 ticks/s | 1,035,769 ticks/s | 8.3x |
+| `readers` | 52,910 ticks/s; reads p99 26 ms, max 158 ms | 549,336 ticks/s; reads p99 7.6 ms, max 24 ms | 10x |
+| `symbols` | 145,626 symbols/s | 600,345 symbols/s | 4.1x |
 | `crash` | 5 kills, all alerts exact | 5 kills, all alerts exact | |
-| `live` | 50,000 ticks/s; tick-to-alert p50 44 ms, p99 82 ms | 50,000 ticks/s; p50 5.5 ms, p99 21 ms | 8x lower latency |
-| Peak memory (RSS) over the run | 2,436 MB | 1,714 MB | -30% |
+| `live` | 50,000 ticks/s; tick-to-alert p50 44 ms, p99 82 ms | 50,000 ticks/s; p50 5.0 ms, p99 20 ms | 9x lower latency |
+| Peak memory (RSS) over the run | 2,436 MB | 1,612 MB | -34% |
 | Restart with 1.46 M alerts (675 MB log) | 9.6 s | 4.8 s | 2x |
 
-Correctness, both runs: **15 of 15 checks pass**. Every alert total matches the reference exactly (155,857 in `ingest`, 207,672 in `hot`, 1,002,500 in `storm`), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion all 20 users of the crash scenario have exactly the alerts the reference expects.
+The 60,000-rule `hot` figure for "before" was measured after the lock fixes and before the level index (fix 7 below), which is the change that moved it.
+
+Correctness, every run: **15 of 15 checks pass**. Every alert total matches the reference exactly (155,857 in `ingest`, 207,672 in `hot`, 1,002,500 in `storm`), sampled users have exactly their expected alerts with distinct ids, no read failed under write load, and after five `kill -9` during ingestion all 20 users of the crash scenario have exactly the alerts the reference expects.
 
 After the fixes the organisers' public evals (25/25, restart 15/15), the level 4/5 self-check, `go test -race ./...` and `golangci-lint` were run again: all pass.
 
@@ -82,11 +85,19 @@ Memory was the second finding. A heap profile after the alert storm showed every
 5. **Alerts are kept once.** The repository's index holds the detection time and a reference to the store's own JSON; `GET /alerts` serves those bytes without decoding or re-encoding. The index went from about 800 MB to 78 MB for 1.46 M alerts, and restart no longer decodes every alert in full (the two fields it needs are read on all CPUs).
 6. **Per-symbol maps are made on first use.** Every `EVAL:` symbol allocated three indicator maps it usually never fills; 200,000 symbols cost 141 MB for nothing.
 
+With the waiting gone, the next run showed the one scenario where throughput fell as load grew: many rules on one symbol. A tick walked every binding on its symbol, about 35 ns each, so 20,000 rules cost 0.7 ms per tick and 60,000 rules brought the symbol down to 366 ticks/s.
+
+7. **Price rules are indexed by level** ([levels.go](../app/stream/levels.go)). A rule that is just the price against a constant can only change state on a tick that moves the price onto or across its level. Those rules are kept sorted by level per symbol, and a tick that takes the price from `a` to `b` evaluates only the levels between them, found with one binary search, plus rules that are due a look regardless (just bound, restored after a restart, or a crossing that fired on the previous tick). The index only chooses which rules to evaluate; each is then evaluated by the same code as before. A randomised test drives the engine and a model that evaluates every rule on every tick through the same history of rules created and deleted, ticks and restarts, and requires identical alerts. Compound and indicator rules are still walked.
+
+The hot symbol is now limited by writing its alerts (41 per tick in that scenario, 120 per tick at 60,000 rules), not by looking at rules.
+
+8. **Alert order no longer depends on storage order.** The randomised test also showed that alerts detected within the same millisecond could be listed in a different order after a restart. Lists are now ordered by detection time, then tick time, then id, before and after a restart.
+
 ## What limits it now, and what to do next
 
 In order of how soon a real deployment would meet them:
 
-1. **Many rules on one symbol.** A tick walks every binding on its symbol, about 35 ns each: 20,000 rules on one symbol is 0.7 ms per tick (1,431 ticks/s), and at 60,000 rules it drops to 366 ticks/s. This is the one place where throughput falls with load rather than staying flat. Fix: index simple `price` against a constant rules by their level, per symbol, so a tick that moves the price from `a` to `b` only looks at rules whose level lies between them (a sorted slice and two binary searches). Compound and indicator rules stay on the walk.
+1. **Many compound or indicator rules on one symbol.** These are still walked on every tick, about 35 ns each. Indicator rules could be skipped on ticks that do not close a candle, since their indicator values do not change in between; rules that also read the price could not.
 2. **Memory grows with stored alerts.** About 0.45 KB of live data per alert, all in memory; with the garbage collector's headroom, about 1.1 KB of RSS. A million alerts is roughly 1.1 GB. The cap is `--alerts-per-user` (100,000). Fix: keep alert bodies on disk and only the index (48 bytes per alert) in memory, or lower the cap.
 3. **Restart time grows with the store.** 0.12 s at demo size, 4.8 s at 1.46 M alerts, almost all of it reading the log back. Fix: the same as above (less to load), or a periodic snapshot.
 4. **JSON and garbage collection in batch ingest.** At a million ticks per second the profile is request decoding (12%) and the collector (17%); rule evaluation is 2%. Fix: decode ticks with a streaming decoder into a reused buffer.
